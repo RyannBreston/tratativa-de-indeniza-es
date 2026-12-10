@@ -21,6 +21,7 @@ interface ApprovedTabProps {
   brands: Brand[];
   claims: Claim[];
   creditUsages: CreditUsage[];
+  activeClaimId?: string | null;
   onGoToApprovedReport: () => void;
   onOpenCreditUsageModal: (preselectedBrandId?: string) => void;
   onDeleteCreditUsage: (usageId: string) => void;
@@ -33,6 +34,7 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
   brands,
   claims,
   creditUsages,
+  activeClaimId = null,
   onGoToApprovedReport,
   onOpenCreditUsageModal,
   onDeleteCreditUsage,
@@ -275,6 +277,7 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
               claim={c}
               brands={brands}
               skuMap={skuMap}
+              isActive={activeClaimId === c.id}
               onOpenDetail={onOpenDetailModal}
               onSendWhatsApp={onSendWhatsApp}
               onPrintBoxLabel={onPrintBoxLabel}

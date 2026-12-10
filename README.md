@@ -1,13 +1,27 @@
 # Tratativa de Indenizações — Gestão & Relatórios de Calçados
 
-Aplicação web completa para controle de tratativas de indenizações de calçados, integração operacional com códigos **SETA**, leitura automática de **NFD (XML/PDF)**, carteira de créditos por fabricante, garantia ao consumidor (**CDC**), romaneio de coleta assinado, quadro Kanban e relatórios executivos em CSV e PDF.
+[![Dev](https://img.shields.io/badge/Dev-%40RyannBreston-0284c7?style=for-the-badge&logo=github)](https://github.com/RyannBreston)
+[![Netlify Status](https://img.shields.io/badge/Deploy-Netlify-00C7B7?style=for-the-badge&logo=netlify&logoColor=white)](https://app.netlify.com)
 
-Todos os dados e evidências fotográficas são armazenados localmente no navegador via **IndexedDB** de alta capacidade, com exportação/importação de backup em JSON e importação em lote via CSV do SETA — funcionando 100% sem necessidade de servidor externo, pronto para hospedagem gratuita no **Netlify**.
+Aplicação web moderna em estilo **Liquid Glass** para controle de tratativas de indenizações de calçados, autenticação individual por usuário, integração operacional com códigos **SETA**, leitura automática de **NFD (XML/PDF)**, carteira de créditos por fabricante, garantia ao consumidor (**CDC**), romaneio de coleta assinado, quadro Kanban com drag-and-drop e relatórios executivos em CSV e PDF.
+
+## Principais Funcionalidades
+- **Login Multiusuário (Liquid Glass):** Tela de autenticação dedicada com **Google Login**, cadastro/entrada por **E-mail e Senha**, verificação de e-mail, recuperação de senha e tema Claro/Escuro sincronizado.
+- **Espaço Isolado por Conta:** Cada usuário possui marcas, tratativas, lojas e carteira de créditos isolados via **Firebase Authentication + Cloud Firestore** (`users/{userId}`), com regras de segurança em `firestore.rules`.
+- **Anexos de Alta Capacidade:** Evidências fotográficas e arquivos de NFD (XML/PDF) armazenados localmente por usuário via **IndexedDB**, mantendo a nuvem leve e rápida.
+- **Painel Interativo & Kanban:** Cards de tratativa com animações suaves, destaque visual para itens em foco/selecionados, barra de resumo para seleção múltipla, alertas de SLA e recorrência de lote.
+- **Gestão Financeira & Documentos:** Carteira de créditos com abatimentos manuais/PIX, etiqueta da caixa, dossiê técnico, recibo CDC, romaneio de coleta, importação de CSV do SETA e backup completo em JSON.
 
 ## Tecnologias
 - **React 19** + **TypeScript**
 - **Vite** + **Tailwind CSS v4**
-- **IndexedDB** (armazenamento local persistente com suporte a anexos de fotos e NFDs)
+- **Firebase Authentication** & **Cloud Firestore**
+- **IndexedDB** (cache local isolado por usuário para fotos e NFDs)
+
+## Configuração do Firebase (Autenticação e Segurança)
+1. **Login com Google:** Já funciona por padrão após o provisionamento. Ao publicar no Netlify, adicione o domínio do seu site (ex.: `seu-site.netlify.app`) em **Firebase Console → Authentication → Settings → Authorized domains**.
+2. **Login por E-mail e Senha (Opcional):** Caso deseje permitir cadastro/acesso com e-mail e senha além do Google, habilite **E-mail/senha** em **Firebase Console → Authentication → Sign-in method**.
+3. **Regras do Firestore:** As regras estão definidas em `firestore.rules` (auditáveis com `npx eslint firestore.rules`). Revise-as antes de compartilhar o aplicativo amplamente.
 
 ## Rodando localmente
 
@@ -16,13 +30,17 @@ npm install
 npm run dev
 ```
 
-## Build de produção
+## Verificação e Build de Produção
 
 ```bash
+npm run lint
 npm run build
+npx eslint firestore.rules
 ```
 
-## Como encaminhar para o GitHub e publicar no Netlify
+A pasta final de publicação será gerada em `dist/`.
+
+## Como encaminhar para o GitHub e automatizar o deploy no Netlify
 
 ### 1. Subir o projeto para o GitHub
 ```bash
@@ -30,19 +48,24 @@ git init
 git add .
 git commit -m "feat: aplicação web Tratativa de Indenizações"
 git branch -M main
-git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
+git remote add origin https://github.com/RyannBreston/tratativa-indenizacoes.git
 git push -u origin main
 ```
 
-### 2. Publicar no Netlify
-**Opção A — Integração contínua via GitHub (Recomendado):**
+### 2. Opção A — Deploy Automático Nativo via Netlify (Mais Simples)
 1. Acesse [app.netlify.com](https://app.netlify.com) e clique em **Add new site** → **Import an existing project**.
 2. Conecte sua conta do **GitHub** e selecione o repositório.
 3. O arquivo `netlify.toml` já configura automaticamente:
    - **Build command:** `npm run build`
    - **Publish directory:** `dist`
-4. Clique em **Deploy site**.
+   - **Node version:** `20`
+   - **SPA Redirects:** `/* -> /index.html (200)`
+4. Clique em **Deploy site**. A cada `git push` na branch `main`, o Netlify fará o build e publicará automaticamente.
 
-**Opção B — Deploy manual rápido:**
-1. Execute `npm run build` localmente.
-2. Arraste a pasta `dist/` gerada para a área de deploy manual no painel do Netlify.
+### 3. Opção B — Deploy Automatizado via GitHub Actions (`.github/workflows/deploy-netlify.yml`)
+Este repositório já inclui o workflow `.github/workflows/deploy-netlify.yml` que executa `npm ci`, `npm run lint`, `npm run build` e publica no Netlify automaticamente:
+1. No Netlify, gere um **Personal Access Token** em *User Settings → Applications → New access token* e copie o **Site ID** em *Site configuration → General → Site details*.
+2. No GitHub, acesse *Settings → Secrets and variables → Actions* e adicione dois segredos:
+   - `NETLIFY_AUTH_TOKEN`
+   - `NETLIFY_SITE_ID`
+3. A cada push na branch `main`, a Action validará o TypeScript e fará o deploy no Netlify.

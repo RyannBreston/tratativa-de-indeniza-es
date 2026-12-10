@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sun, Moon, Plus, Footprints } from 'lucide-react';
-import type { TabId, ThemeMode } from '../types/indemnity';
+import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 
 interface HeaderProps {
   activeTab: TabId;
@@ -8,7 +8,9 @@ interface HeaderProps {
   approvedCount: number;
   brandsCount: number;
   theme: ThemeMode;
+  userProfile: UserProfileData;
   onToggleTheme: () => void;
+  onOpenAccountModal: () => void;
   onOpenBrandModal: () => void;
   onOpenClaimModal: () => void;
 }
@@ -19,7 +21,9 @@ export const Header: React.FC<HeaderProps> = ({
   approvedCount,
   brandsCount,
   theme,
+  userProfile,
   onToggleTheme,
+  onOpenAccountModal,
   onOpenBrandModal,
   onOpenClaimModal,
 }) => {
@@ -38,7 +42,17 @@ export const Header: React.FC<HeaderProps> = ({
       countTone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
     },
     { id: 'report', label: 'Relatório' },
+    { id: 'deploy', label: 'Publicar' },
   ];
+
+  const firstName = (userProfile.displayName || userProfile.email || 'Conta')
+    .trim()
+    .split(/\s+/)[0];
+  const initials = (userProfile.displayName || userProfile.email || 'U')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
 
   return (
     <header className="sticky top-0 z-40 px-4 sm:px-6 lg:px-8 pt-3 pb-2 no-print">
@@ -100,21 +114,43 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenBrandModal}
             title="Cadastrar Marca (Atalho: M)"
-            className="apple-btn-secondary px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="apple-btn-secondary px-3 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span className="hidden sm:inline">Cadastrar Marca</span>
-            <span className="sm:hidden">Marca</span>
+            <span className="hidden xl:inline">Cadastrar Marca</span>
+            <span className="xl:hidden">Marca</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenClaimModal}
             title="Nova Tratativa (Atalho: N)"
-            className="apple-btn-primary px-4 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="apple-btn-primary px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>Nova Tratativa</span>
+            <span className="hidden sm:inline">Nova Tratativa</span>
+            <span className="sm:hidden">Nova</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAccountModal}
+            title={`Conta: ${userProfile.displayName} (${userProfile.email})`}
+            className="apple-btn-secondary pl-1.5 pr-2.5 py-1.5 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            {userProfile.photoUrl ? (
+              <img
+                src={userProfile.photoUrl}
+                alt={userProfile.displayName}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-lg object-cover shrink-0"
+              />
+            ) : (
+              <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </span>
+            )}
+            <span className="hidden md:inline max-w-[96px] truncate">{firstName}</span>
           </button>
         </div>
       </div>

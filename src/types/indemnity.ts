@@ -1,4 +1,4 @@
-export type TabId = 'dashboard' | 'approved' | 'brands' | 'report';
+export type TabId = 'dashboard' | 'approved' | 'brands' | 'report' | 'deploy';
 export type ViewMode = 'grid' | 'kanban';
 export type ThemeMode = 'light' | 'dark';
 
@@ -92,12 +92,31 @@ export interface CreditUsage {
   ref: string;
 }
 
+export interface DevProfile {
+  githubUser: string;
+  repoName: string;
+  branchName: string;
+  devTitle: string;
+}
+
+export interface UserProfileData {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoUrl?: string;
+  storeName: string;
+  roleTitle: string;
+  theme: ThemeMode;
+  stores: string[];
+}
+
 export interface AppPersistedState {
   brands: Brand[];
   claims: Claim[];
   stores: string[];
   creditUsages: CreditUsage[];
   theme: ThemeMode;
+  devProfile?: DevProfile;
   updatedAt?: string;
 }
 

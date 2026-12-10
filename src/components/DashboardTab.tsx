@@ -12,6 +12,9 @@ import {
   AlertTriangle,
   Receipt,
   Wallet,
+  Check,
+  CheckSquare,
+  Eye,
 } from 'lucide-react';
 import type { Brand, Claim, ClaimStatus, ViewMode } from '../types/indemnity';
 import {
@@ -40,6 +43,7 @@ interface DashboardTabProps {
   onPaymentFilterChange: (val: string) => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
+  activeClaimId?: string | null;
   onOpenClaimModal: () => void;
   onOpenDetailModal: (claimId: string) => void;
   onOpenPickupManifestModal: () => void;
@@ -64,6 +68,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onPaymentFilterChange,
   viewMode,
   onViewModeChange,
+  activeClaimId = null,
   onOpenClaimModal,
   onOpenDetailModal,
   onOpenPickupManifestModal,
@@ -77,6 +82,48 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [filterNoPaymentOnly, setFilterNoPaymentOnly] = useState(false);
   const [filterLotAlertOnly, setFilterLotAlertOnly] = useState(false);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+  const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
+
+  const existingClaimIdSet = useMemo(
+    () => new Set(claims.map((c) => c.id)),
+    [claims]
+  );
+
+  const validSelectedIds = useMemo(
+    () => selectedClaimIds.filter((id) => existingClaimIdSet.has(id)),
+    [selectedClaimIds, existingClaimIdSet]
+  );
+
+  const selectedIdSet = useMemo(
+    () => new Set(validSelectedIds),
+    [validSelectedIds]
+  );
+
+  const selectedClaimsSummary = useMemo(() => {
+    const selectedList = claims.filter((c) => selectedIdSet.has(c.id));
+    const totalPairs = selectedList.reduce((sum, c) => sum + (Number(c.pairsCount) || 1), 0);
+    const totalValue = selectedList.reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+    return {
+      count: selectedList.length,
+      totalPairs,
+      totalValue,
+      singleId: selectedList.length === 1 ? selectedList[0].id : null,
+    };
+  }, [claims, selectedIdSet]);
+
+  const toggleSelectClaim = (claimId: string) => {
+    setSelectedClaimIds((prev) =>
+      prev.includes(claimId) ? prev.filter((id) => id !== claimId) : [...prev, claimId]
+    );
+  };
+
+  const selectAllFiltered = () => {
+    setSelectedClaimIds(filteredClaims.map((c) => c.id));
+  };
+
+  const clearSelection = () => {
+    setSelectedClaimIds([]);
+  };
 
   const skuMap = useMemo(() => getSkuRecurrenceMap(claims), [claims]);
 
@@ -712,6 +759,55 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
       </div>
 
+      {/* Selection Summary Bar */}
+      {selectedClaimsSummary.count > 0 && (
+        <div className="liquid-glass px-4 py-3 border border-sky-400/50 bg-sky-50/85 dark:bg-sky-950/35 flex flex-wrap items-center justify-between gap-3 view-animate">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-600 to-blue-600 text-white font-bold shadow-sm tabular-nums">
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>{selectedClaimsSummary.count} selecionada(s)</span>
+            </span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+              {selectedClaimsSummary.totalPairs} par(es)
+            </span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <span className="font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {formatCurrency(selectedClaimsSummary.totalValue)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedClaimsSummary.singleId && (
+              <button
+                type="button"
+                onClick={() => onOpenDetailModal(selectedClaimsSummary.singleId!)}
+                className="apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Abrir Detalhes</span>
+              </button>
+            )}
+            {filteredClaims.length > selectedClaimsSummary.count && (
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300"
+              >
+                Selecionar todas ({filteredClaims.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Limpar seleção</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Claims Grid OR Kanban */}
       {viewMode === 'grid' ? (
         filteredClaims.length === 0 ? (
@@ -757,6 +853,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 claim={claim}
                 brands={brands}
                 skuMap={skuMap}
+                isSelected={selectedIdSet.has(claim.id)}
+                isActive={activeClaimId === claim.id}
+                onToggleSelect={toggleSelectClaim}
                 onOpenDetail={onOpenDetailModal}
                 onSendWhatsApp={onSendWhatsApp}
                 onPrintBoxLabel={onPrintBoxLabel}
@@ -817,24 +916,48 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       const brand = getBrandById(brands, c.brandId);
                       const slaInfo = getClaimSlaInfo(c, brand);
                       const lotCount = getClaimLotAlertCount(c, skuMap);
+                      const isKanbanSelected = selectedIdSet.has(c.id);
+                      const isKanbanActive = activeClaimId === c.id;
+                      const isKanbanHighlighted = isKanbanSelected || isKanbanActive;
                       return (
                         <div
                           key={c.id}
                           draggable
                           onDragStart={(e) => e.dataTransfer.setData('text/plain', c.id)}
                           onClick={() => onOpenDetailModal(c.id)}
-                          className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/12 shadow-sm hover:shadow-md transition cursor-pointer space-y-2"
+                          aria-selected={isKanbanHighlighted}
+                          className={`group p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/12 shadow-sm cursor-pointer space-y-2 kanban-card-interactive ${
+                            isKanbanHighlighted ? 'kanban-card-selected' : ''
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] font-bold font-mono text-sky-700 dark:text-sky-300">
-                              {c.protocol}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleSelectClaim(c.id);
+                                }}
+                                aria-pressed={isKanbanSelected}
+                                aria-label={isKanbanSelected ? 'Remover seleção' : 'Selecionar tratativa'}
+                                className={`w-4 h-4 rounded border flex items-center justify-center transition-all duration-200 ${
+                                  isKanbanSelected
+                                    ? 'bg-sky-500 border-sky-500 text-white scale-105'
+                                    : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400'
+                                }`}
+                              >
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </button>
+                              <span className="text-[10px] font-bold font-mono text-sky-700 dark:text-sky-300">
+                                {c.protocol}
+                              </span>
+                            </div>
                             <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                               {c.storeName || 'Matriz'}
                             </span>
                           </div>
                           <div>
-                            <div className="text-xs font-bold truncate">
+                            <div className="text-xs font-bold truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors duration-200">
                               {brand.name}
                               {c.setaCode ? ` · ${c.setaCode}` : ''}
                             </div>

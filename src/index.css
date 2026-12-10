@@ -101,8 +101,19 @@ html.dark .orb {
     scroll-behavior: auto;
   }
   .view-animate,
-  .modal-backdrop-fluid {
+  .modal-backdrop-fluid,
+  .claim-card-enter {
     animation: none !important;
+  }
+  .claim-card-interactive,
+  .kanban-card-interactive {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+  }
+  .claim-card-interactive:hover,
+  .claim-card-selected:hover,
+  .kanban-card-interactive:hover,
+  .kanban-card-selected:hover {
+    transform: none !important;
   }
 }
 
@@ -114,7 +125,7 @@ html.dark .orb {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 12px 32px -12px rgba(15, 23, 42, 0.10);
   border-radius: 22px;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, background-color 0.24s ease;
 }
 
 html.dark .liquid-glass {
@@ -122,12 +133,171 @@ html.dark .liquid-glass {
 }
 
 .liquid-glass-hover:hover {
-  transform: translate3d(0, -2px, 0);
-  box-shadow: var(--glass-highlight), 0 20px 42px -12px rgba(15, 23, 42, 0.15);
+  transform: translate3d(0, -3px, 0);
+  box-shadow: var(--glass-highlight), 0 22px 46px -14px rgba(15, 23, 42, 0.16);
 }
 
 html.dark .liquid-glass-hover:hover {
-  box-shadow: var(--glass-highlight), 0 20px 48px -12px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--glass-highlight), 0 22px 50px -12px rgba(0, 0, 0, 0.68);
+}
+
+/* Enhanced Claim Card Hover, Sheen & Selected Highlight */
+@keyframes cardReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.claim-card-enter {
+  animation: cardReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.claim-card-interactive {
+  position: relative;
+  overflow: hidden;
+  will-change: transform, box-shadow;
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    background 0.25s ease;
+}
+
+.claim-card-interactive::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    120deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.34) 48%,
+    transparent 76%
+  );
+  transform: translateX(-115%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.dark .claim-card-interactive::before {
+  background: linear-gradient(
+    120deg,
+    transparent 20%,
+    rgba(56, 189, 248, 0.12) 48%,
+    transparent 76%
+  );
+}
+
+.claim-card-interactive:hover {
+  transform: translate3d(0, -4px, 0) scale(1.012);
+  border-color: rgba(14, 165, 233, 0.48);
+  box-shadow:
+    var(--glass-highlight),
+    0 22px 46px -14px rgba(14, 165, 233, 0.22),
+    0 12px 26px -12px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .claim-card-interactive:hover {
+  border-color: rgba(56, 189, 248, 0.48);
+  box-shadow:
+    var(--glass-highlight),
+    0 24px 52px -12px rgba(14, 165, 233, 0.26),
+    0 16px 36px -12px rgba(0, 0, 0, 0.72);
+}
+
+.claim-card-interactive:hover::before {
+  opacity: 1;
+  transform: translateX(115%);
+}
+
+.claim-card-interactive:active {
+  transform: translate3d(0, -1px, 0) scale(0.992);
+}
+
+.claim-card-selected {
+  background: linear-gradient(
+    155deg,
+    rgba(240, 249, 255, 0.94) 0%,
+    rgba(224, 242, 254, 0.84) 100%
+  );
+  border-color: rgba(14, 165, 233, 0.78);
+  transform: translate3d(0, -2px, 0);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 2px rgba(14, 165, 233, 0.34),
+    0 20px 44px -12px rgba(14, 165, 233, 0.28);
+}
+
+html.dark .claim-card-selected {
+  background: linear-gradient(
+    155deg,
+    rgba(14, 116, 144, 0.26) 0%,
+    rgba(30, 58, 138, 0.28) 100%
+  );
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 2px rgba(56, 189, 248, 0.34),
+    0 22px 50px -12px rgba(14, 165, 233, 0.36);
+}
+
+.claim-card-selected:hover {
+  transform: translate3d(0, -5px, 0) scale(1.014);
+  border-color: rgba(2, 132, 199, 0.95);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 2px rgba(14, 165, 233, 0.48),
+    0 26px 54px -12px rgba(14, 165, 233, 0.36);
+}
+
+html.dark .claim-card-selected:hover {
+  border-color: rgba(56, 189, 248, 0.95);
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 2px rgba(56, 189, 248, 0.48),
+    0 28px 56px -12px rgba(14, 165, 233, 0.44);
+}
+
+/* Kanban Cards Interactive & Selected States */
+.kanban-card-interactive {
+  will-change: transform, box-shadow;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    background-color 0.22s ease;
+}
+
+.kanban-card-interactive:hover {
+  transform: translate3d(0, -3px, 0) scale(1.01);
+  border-color: rgba(14, 165, 233, 0.5);
+  box-shadow: 0 14px 30px -10px rgba(14, 165, 233, 0.22), 0 6px 16px -8px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .kanban-card-interactive:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 16px 34px -10px rgba(14, 165, 233, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.65);
+}
+
+.kanban-card-selected {
+  border-color: rgba(14, 165, 233, 0.85);
+  background-color: rgba(240, 249, 255, 0.95);
+  box-shadow:
+    0 0 0 2px rgba(14, 165, 233, 0.34),
+    0 14px 32px -10px rgba(14, 165, 233, 0.28);
+}
+
+html.dark .kanban-card-selected {
+  border-color: rgba(56, 189, 248, 0.85);
+  background-color: rgba(14, 116, 144, 0.28);
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.34),
+    0 16px 36px -10px rgba(14, 165, 233, 0.36);
 }
 
 .liquid-glass-modal {

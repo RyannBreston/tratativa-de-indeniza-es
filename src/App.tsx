@@ -1,15 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Footprints } from 'lucide-react';
+import { auth } from './firebase';
 import type {
   Brand,
   Claim,
   ClaimStatus,
   CreditUsage,
+  DevProfile,
   NfdFile,
   TabId,
   ThemeMode,
   ToastItem,
   ToastType,
+  UserProfileData,
   ViewMode,
 } from './types/indemnity';
 import {
@@ -21,6 +25,7 @@ import {
   buildSetaFiscalMirrorText,
   buildWarrantyReceiptHtml,
   copyTextToClipboard,
+  DEFAULT_DEV_PROFILE,
   formatCurrency,
   formatNowTimestampBR,
   getBrandById,
@@ -29,18 +34,35 @@ import {
   saveAppState,
   triggerSingleDocumentPrint,
 } from './utils/storage';
+import {
+  deleteBrandFromCloud,
+  deleteClaimFromCloud,
+  deleteCreditUsageFromCloud,
+  loadOrCreateUserProfile,
+  loadUserWorkspaceFromCloud,
+  saveBrandToCloud,
+  saveClaimToCloud,
+  saveCreditUsageToCloud,
+  syncLocalWorkspaceToCloud,
+  updateClaimStatusInCloud,
+  updateUserProfileInCloud,
+} from './services/firestoreSync';
 import { ToastContainer } from './components/ToastContainer';
 import { Header } from './components/Header';
+import { LoginScreen } from './components/LoginScreen';
 import { DashboardTab } from './components/DashboardTab';
 import { ApprovedTab } from './components/ApprovedTab';
 import { BrandsTab } from './components/BrandsTab';
 import { ReportTab } from './components/ReportTab';
+import { DeployGuideTab } from './components/DeployGuideTab';
+import { DevProfileModal } from './components/GitHubDevSeal';
 import {
   ClaimFormModal,
   type ClaimFormPayload,
 } from './components/modals/ClaimFormModal';
 import { BrandFormModal } from './components/modals/BrandFormModal';
 import { ClaimDetailModal } from './components/modals/ClaimDetailModal';
+import { UserAccountModal } from './components/modals/UserAccountModal';
 import {
   BatchChargeModal,
   CreditUsageModal,
@@ -51,12 +73,42 @@ import {
   StoresModal,
 } from './components/modals/SecondaryModals';
 
+const DEFAULT_USER_PROFILE: UserProfileData = {
+  uid: '',
+  displayName: 'Usuário',
+  email: '',
+  photoUrl: '',
+  storeName: 'Matriz',
+  roleTitle: 'Operador de Indenizações',
+  theme: 'light',
+  stores: ['Matriz'],
+};
+
+const THEME_PREF_KEY = 'tratativa_theme_pref_v1';
+
 export default function App() {
+  // Auth & User State
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [unverifiedUser, setUnverifiedUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfileData>(DEFAULT_USER_PROFILE);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [hasLegacyLocalData, setHasLegacyLocalData] = useState(false);
+  const registrationMetaRef = useRef<{ displayName: string; storeName: string } | null>(null);
+
   const [brands, setBrands] = useState<Brand[]>([]);
   const [claims, setClaims] = useState<Claim[]>([]);
   const [stores, setStores] = useState<string[]>(['Matriz']);
   const [creditUsages, setCreditUsages] = useState<CreditUsage[]>([]);
-  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return window.localStorage.getItem(THEME_PREF_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [devProfile, setDevProfile] = useState<DevProfile>(DEFAULT_DEV_PROFILE);
   const [isLoaded, setIsLoaded] = useState(false);
   const [saveLabel, setSaveLabel] = useState('Salvo automaticamente');
 
@@ -85,6 +137,7 @@ export default function App() {
   const [isStoresModalOpen, setIsStoresModalOpen] = useState(false);
   const [batchChargeBrandId, setBatchChargeBrandId] = useState<string | null>(null);
   const [isPickupManifestOpen, setIsPickupManifestOpen] = useState(false);
+  const [isDevProfileModalOpen, setIsDevProfileModalOpen] = useState(false);
   const [creditUsageModalState, setCreditUsageModalState] = useState<{
     isOpen: boolean;
     preselectedBrandId: string | null;
@@ -121,30 +174,159 @@ export default function App() {
       root.classList.remove('dark');
       root.classList.add('light');
     }
+    try {
+      window.localStorage.setItem(THEME_PREF_KEY, theme);
+    } catch {
+      // Ignore storage error
+    }
   }, [theme]);
 
-  // Initial Load from IndexedDB
+  // Firebase Auth Subscription
   useEffect(() => {
-    let active = true;
-    void loadAppState().then((loaded) => {
-      if (!active) return;
-      setBrands(loaded.brands);
-      setClaims(loaded.claims);
-      setStores(loaded.stores);
-      setCreditUsages(loaded.creditUsages);
-      setTheme(loaded.theme);
-      setIsLoaded(true);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        setFirebaseUser(null);
+        setUnverifiedUser(null);
+        setUserProfile(DEFAULT_USER_PROFILE);
+        setBrands([]);
+        setClaims([]);
+        setStores(['Matriz']);
+        setCreditUsages([]);
+        setDetailClaimId(null);
+        setIsAccountModalOpen(false);
+        setIsLoaded(false);
+        setAuthReady(true);
+        return;
+      }
+
+      if (!user.emailVerified) {
+        setUnverifiedUser(user);
+        setFirebaseUser(null);
+        setIsLoaded(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setUnverifiedUser(null);
+      setFirebaseUser(user);
+      setAuthReady(true);
     });
+    return unsubscribe;
+  }, []);
+
+  // Load User-Scoped Workspace (Firestore + IndexedDB Attachments)
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let active = true;
+    const uid = firebaseUser.uid;
+    setIsLoaded(false);
+    setIsSyncingCloud(true);
+
+    void (async () => {
+      try {
+        const [localScoped, legacyState, profile] = await Promise.all([
+          loadAppState(uid),
+          loadAppState(),
+          loadOrCreateUserProfile(firebaseUser, {
+            storeName: registrationMetaRef.current?.storeName,
+            theme,
+          }),
+        ]);
+        registrationMetaRef.current = null;
+
+        if (!active) return;
+
+        const hasLegacy = legacyState.brands.length > 0 || legacyState.claims.length > 0;
+        setHasLegacyLocalData(hasLegacy);
+
+        const cloudWorkspace = await loadUserWorkspaceFromCloud(uid);
+        if (!active) return;
+
+        // Hydrate photo & NFD file binary attachments from user-scoped IndexedDB
+        const localClaimMap = new Map(localScoped.claims.map((c) => [c.id, c]));
+
+        const mergedBrands =
+          cloudWorkspace.brands.length > 0 ? cloudWorkspace.brands : localScoped.brands;
+
+        const mergedClaims =
+          cloudWorkspace.claims.length > 0
+            ? cloudWorkspace.claims.map((cloudClaim) => {
+                const localMatch = localClaimMap.get(cloudClaim.id);
+                if (!localMatch) return cloudClaim;
+                return {
+                  ...cloudClaim,
+                  photos:
+                    Array.isArray(localMatch.photos) && localMatch.photos.length > 0
+                      ? localMatch.photos
+                      : cloudClaim.photos,
+                  nfdFile: localMatch.nfdFile || cloudClaim.nfdFile,
+                  timeline:
+                    Array.isArray(localMatch.timeline) && localMatch.timeline.length > 0
+                      ? localMatch.timeline
+                      : cloudClaim.timeline,
+                };
+              })
+            : localScoped.claims;
+
+        const mergedUsages =
+          cloudWorkspace.creditUsages.length > 0
+            ? cloudWorkspace.creditUsages
+            : localScoped.creditUsages;
+
+        setUserProfile(profile);
+        setBrands(mergedBrands);
+        setClaims(mergedClaims);
+        setStores(profile.stores.length > 0 ? profile.stores : localScoped.stores);
+        setCreditUsages(mergedUsages);
+        setTheme(profile.theme || localScoped.theme);
+        if (localScoped.devProfile) setDevProfile(localScoped.devProfile);
+        setSaveLabel('Sincronizado com sua conta');
+        setIsLoaded(true);
+      } catch (error) {
+        if (!active) return;
+        // Fallback cleanly to user-scoped IndexedDB if cloud read fails
+        const localScoped = await loadAppState(uid);
+        if (!active) return;
+        setUserProfile({
+          ...DEFAULT_USER_PROFILE,
+          uid,
+          displayName: firebaseUser.displayName || firebaseUser.email || 'Usuário',
+          email: firebaseUser.email || '',
+          photoUrl: firebaseUser.photoURL || '',
+        });
+        setBrands(localScoped.brands);
+        setClaims(localScoped.claims);
+        setStores(localScoped.stores);
+        setCreditUsages(localScoped.creditUsages);
+        setSaveLabel('Modo local da conta');
+        setIsLoaded(true);
+        console.error('Erro ao sincronizar conta:', error);
+        showToast('Não foi possível sincronizar a nuvem agora; usando cache da sua conta.', 'warning');
+      } finally {
+        if (active) setIsSyncingCloud(false);
+      }
+    })();
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [firebaseUser]);
 
-  // Auto-persist on state mutations after initial load
+  // Auto-persist attachment cache & state in User-Scoped IndexedDB
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded || !firebaseUser) return;
     let active = true;
-    void saveAppState({ brands, claims, stores, creditUsages, theme }).then((ok) => {
+    void saveAppState(
+      {
+        brands,
+        claims,
+        stores,
+        creditUsages,
+        theme,
+        devProfile,
+      },
+      firebaseUser.uid
+    ).then((ok) => {
       if (!active) return;
       if (ok) {
         const nowStr = new Date().toLocaleTimeString('pt-BR', {
@@ -152,7 +334,7 @@ export default function App() {
           minute: '2-digit',
           second: '2-digit',
         });
-        setSaveLabel(`Salvo às ${nowStr}`);
+        setSaveLabel(`Sincronizado às ${nowStr}`);
       } else {
         setSaveLabel('Salvo em memória (use Exportar Backup)');
       }
@@ -160,7 +342,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [isLoaded, brands, claims, stores, creditUsages, theme]);
+  }, [isLoaded, firebaseUser, brands, claims, stores, creditUsages, theme, devProfile]);
 
   // Scroll Top Observer
   useEffect(() => {
@@ -181,10 +363,14 @@ export default function App() {
         setIsStoresModalOpen(false);
         setBatchChargeBrandId(null);
         setIsPickupManifestOpen(false);
+        setIsDevProfileModalOpen(false);
+        setIsAccountModalOpen(false);
         setCreditUsageModalState({ isOpen: false, preselectedBrandId: null });
         setPendingDuplicateSave(null);
         return;
       }
+
+      if (!firebaseUser) return;
 
       const tag = (document.activeElement?.tagName || '').toUpperCase();
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -212,12 +398,14 @@ export default function App() {
         setActiveTab('brands');
       } else if (e.key === '4') {
         setActiveTab('report');
+      } else if (e.key === '5') {
+        setActiveTab('deploy');
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [firebaseUser]);
 
   const approvedCount = useMemo(
     () =>
@@ -248,19 +436,45 @@ export default function App() {
   );
 
   // ==================== HANDLERS ====================
+  const syncErrorToast = (actionLabel: string, error: unknown) => {
+    const raw = error instanceof Error ? error.message : String(error);
+    if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
+      showToast(
+        `${actionLabel}: operação bloqueada pelas regras de segurança (tratativas "Paga / Creditada" são bloqueadas após liquidação).`,
+        'warning'
+      );
+    } else {
+      showToast(`${actionLabel}: erro ao salvar na nuvem.`, 'error');
+    }
+  };
+
   const handleSaveBrand = (
     payload: Omit<Brand, 'id'>,
     editingId: string | null
   ) => {
+    const uid = firebaseUser?.uid;
     if (editingId) {
+      const existing = brands.find((b) => b.id === editingId);
+      const updatedBrand: Brand = existing ? { ...existing, ...payload } : { id: editingId, ...payload };
       setBrands((prev) =>
-        prev.map((b) => (b.id === editingId ? { ...b, ...payload } : b))
+        prev.map((b) => (b.id === editingId ? updatedBrand : b))
       );
+      if (uid) {
+        void saveBrandToCloud(uid, updatedBrand, true).catch((err) =>
+          syncErrorToast('Atualizar marca', err)
+        );
+      }
       showToast(`Marca "${payload.name}" atualizada com sucesso.`, 'success');
     } else {
       const newId = `brand-${Date.now()}`;
-      setBrands((prev) => [...prev, { id: newId, ...payload }]);
+      const newBrand: Brand = { id: newId, ...payload };
+      setBrands((prev) => [...prev, newBrand]);
       setNewlyCreatedBrandId(newId);
+      if (uid) {
+        void saveBrandToCloud(uid, newBrand, false).catch((err) =>
+          syncErrorToast('Salvar marca', err)
+        );
+      }
       showToast(`Marca "${payload.name}" cadastrada e salva!`, 'success');
     }
     setIsBrandModalOpen(false);
@@ -276,30 +490,39 @@ export default function App() {
       return;
     }
     setBrands((prev) => prev.filter((b) => b.id !== brandId));
+    if (firebaseUser?.uid) {
+      void deleteBrandFromCloud(firebaseUser.uid, brandId).catch((err) =>
+        syncErrorToast('Remover marca', err)
+      );
+    }
     showToast('Marca removida com sucesso.', 'info');
   };
 
   const commitSaveClaim = (payload: ClaimFormPayload, editingId: string | null) => {
+    const uid = firebaseUser?.uid;
     if (editingId) {
-      setClaims((prev) =>
-        prev.map((c) => {
-          if (c.id !== editingId) return c;
-          const prevStatus = c.status;
-          const nextTimeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-          nextTimeline.unshift({
-            at: formatNowTimestampBR(),
-            text:
-              prevStatus !== payload.status
-                ? `Status alterado para "${payload.status}".`
-                : 'Dados da tratativa atualizados.',
-          });
-          return {
-            ...c,
-            ...payload,
-            timeline: nextTimeline,
-          };
-        })
-      );
+      const target = claims.find((c) => c.id === editingId);
+      if (!target) return;
+      const prevStatus = target.status;
+      const nextTimeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+      nextTimeline.unshift({
+        at: formatNowTimestampBR(),
+        text:
+          prevStatus !== payload.status
+            ? `Status alterado para "${payload.status}".`
+            : 'Dados da tratativa atualizados.',
+      });
+      const updatedClaim: Claim = {
+        ...target,
+        ...payload,
+        timeline: nextTimeline,
+      };
+      setClaims((prev) => prev.map((c) => (c.id === editingId ? updatedClaim : c)));
+      if (uid) {
+        void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
+          syncErrorToast('Atualizar tratativa', err)
+        );
+      }
       showToast('Tratativa atualizada e salva!', 'success');
     } else {
       const protocol = `IND-${new Date().getFullYear()}-${String(
@@ -317,6 +540,11 @@ export default function App() {
         ],
       };
       setClaims((prev) => [newClaim, ...prev]);
+      if (uid) {
+        void saveClaimToCloud(uid, newClaim, false).catch((err) =>
+          syncErrorToast('Salvar tratativa', err)
+        );
+      }
       showToast(`Tratativa ${protocol} salva com sucesso!`, 'success');
     }
     setIsClaimModalOpen(false);
@@ -367,6 +595,7 @@ export default function App() {
   };
 
   const handleQuickStatusChange = (claimId: string, newStatus: ClaimStatus) => {
+    const uid = firebaseUser?.uid;
     setClaims((prev) =>
       prev.map((c) => {
         if (c.id !== claimId) return c;
@@ -378,12 +607,18 @@ export default function App() {
         return { ...c, status: newStatus, timeline };
       })
     );
+    if (uid) {
+      void updateClaimStatusInCloud(uid, claimId, newStatus).catch((err) =>
+        syncErrorToast('Alterar status', err)
+      );
+    }
     showToast(`Status atualizado para "${newStatus}".`, 'success');
   };
 
   const handleKanbanDrop = (claimId: string, targetStatus: ClaimStatus) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || target.status === targetStatus) return;
+    const uid = firebaseUser?.uid;
     setClaims((prev) =>
       prev.map((c) => {
         if (c.id !== claimId) return c;
@@ -395,21 +630,30 @@ export default function App() {
         return { ...c, status: targetStatus, timeline };
       })
     );
+    if (uid) {
+      void updateClaimStatusInCloud(uid, claimId, targetStatus).catch((err) =>
+        syncErrorToast('Mover card no Kanban', err)
+      );
+    }
     showToast(`${target.protocol} movida para "${targetStatus}"!`, 'success');
   };
 
   const handleQuickPaymentChange = (claimId: string, paymentMethod: string) => {
-    setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== claimId) return c;
-        const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-        timeline.unshift({
-          at: formatNowTimestampBR(),
-          text: `Forma de ressarcimento definida: ${paymentMethod}.`,
-        });
-        return { ...c, paymentMethod, timeline };
-      })
-    );
+    const uid = firebaseUser?.uid;
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Forma de ressarcimento definida: ${paymentMethod}.`,
+    });
+    const updatedClaim: Claim = { ...target, paymentMethod, timeline };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (uid) {
+      void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
+        syncErrorToast('Atualizar pagamento', err)
+      );
+    }
     showToast(`Forma de pagamento atualizada: ${paymentMethod}`, 'success');
   };
 
@@ -418,24 +662,38 @@ export default function App() {
     nfdFile: NfdFile,
     nfdNumber?: string
   ) => {
-    setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== claimId) return c;
-        const nextNfdNumber = c.nfdNumber || nfdNumber || '';
-        const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-        timeline.unshift({
-          at: formatNowTimestampBR(),
-          text: `NFD anexada: ${nextNfdNumber || nfdFile.name} (${nfdFile.name}).`,
-        });
-        return { ...c, nfdFile, nfdNumber: nextNfdNumber, timeline };
-      })
-    );
+    const uid = firebaseUser?.uid;
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const nextNfdNumber = target.nfdNumber || nfdNumber || '';
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `NFD anexada: ${nextNfdNumber || nfdFile.name} (${nfdFile.name}).`,
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      nfdFile,
+      nfdNumber: nextNfdNumber,
+      timeline,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (uid) {
+      void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
+        syncErrorToast('Anexar NFD', err)
+      );
+    }
     showToast(`NFD "${nfdFile.name}" vinculada com sucesso!`, 'success');
   };
 
   const handleDeleteClaim = (claimId: string) => {
     setClaims((prev) => prev.filter((c) => c.id !== claimId));
     setDetailClaimId(null);
+    if (firebaseUser?.uid) {
+      void deleteClaimFromCloud(firebaseUser.uid, claimId).catch((err) =>
+        syncErrorToast('Remover tratativa', err)
+      );
+    }
     showToast('Tratativa removida do sistema.', 'info');
   };
 
@@ -598,9 +856,9 @@ export default function App() {
         ? 'Coletado pelo representante'
         : 'Enviado via transportadora / Correios';
 
-      setClaims((prev) =>
-        prev.map((c) => {
-          if (!params.selectedIds.includes(c.id)) return c;
+      const updatedManifestClaims = claims
+        .filter((c) => params.selectedIds.includes(c.id))
+        .map((c) => {
           const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
           timeline.unshift({
             at: formatNowTimestampBR(),
@@ -615,8 +873,17 @@ export default function App() {
                 : c.trackingCode,
             timeline,
           };
-        })
-      );
+        });
+
+      const updatedMap = new Map(updatedManifestClaims.map((uc) => [uc.id, uc]));
+      setClaims((prev) => prev.map((c) => updatedMap.get(c.id) || c));
+
+      if (firebaseUser?.uid) {
+        const uid = firebaseUser.uid;
+        void Promise.all(
+          updatedManifestClaims.map((uc) => saveClaimToCloud(uid, uc, true))
+        ).catch((err) => syncErrorToast('Atualizar coleta no romaneio', err));
+      }
     }
 
     setIsPickupManifestOpen(false);
@@ -634,7 +901,13 @@ export default function App() {
   };
 
   const handleSaveCreditUsage = (payload: Omit<CreditUsage, 'id'>) => {
-    setCreditUsages((prev) => [{ id: `cred-${Date.now()}`, ...payload }, ...prev]);
+    const newUsage: CreditUsage = { id: `cred-${Date.now()}`, ...payload };
+    setCreditUsages((prev) => [newUsage, ...prev]);
+    if (firebaseUser?.uid) {
+      void saveCreditUsageToCloud(firebaseUser.uid, newUsage, false).catch((err) =>
+        syncErrorToast('Salvar abatimento', err)
+      );
+    }
     setCreditUsageModalState({ isOpen: false, preselectedBrandId: null });
     showToast(
       `Abatimento de ${formatCurrency(payload.amount)} registrado na carteira de créditos!`,
@@ -644,6 +917,11 @@ export default function App() {
 
   const handleDeleteCreditUsage = (usageId: string) => {
     setCreditUsages((prev) => prev.filter((u) => u.id !== usageId));
+    if (firebaseUser?.uid) {
+      void deleteCreditUsageFromCloud(firebaseUser.uid, usageId).catch((err) =>
+        syncErrorToast('Remover abatimento', err)
+      );
+    }
     showToast('Lançamento de abatimento removido.', 'info');
   };
 
@@ -652,15 +930,25 @@ export default function App() {
       showToast('Esta loja/filial já está cadastrada.', 'warning');
       return;
     }
-    setStores((prev) => [...prev, name]);
+    const nextStores = [...stores, name];
+    setStores(nextStores);
+    if (firebaseUser?.uid) {
+      void updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }).catch((err) =>
+        syncErrorToast('Atualizar lojas', err)
+      );
+    }
     showToast(`Loja "${name}" adicionada!`, 'success');
   };
 
   const handleRemoveStore = (name: string) => {
-    setStores((prev) => {
-      const next = prev.filter((s) => s !== name);
-      return next.length > 0 ? next : ['Matriz'];
-    });
+    const filtered = stores.filter((s) => s !== name);
+    const nextStores = filtered.length > 0 ? filtered : ['Matriz'];
+    setStores(nextStores);
+    if (firebaseUser?.uid) {
+      void updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }).catch((err) =>
+        syncErrorToast('Atualizar lojas', err)
+      );
+    }
     showToast('Loja removida da lista.', 'info');
   };
 
@@ -701,16 +989,32 @@ export default function App() {
           showToast('Arquivo de backup inválido.', 'error');
           return;
         }
-        setBrands(parsed.brands);
-        setClaims(parsed.claims);
-        setStores(
+        const nextBrandsArr = parsed.brands as Brand[];
+        const nextClaimsArr = parsed.claims as Claim[];
+        const nextStoresArr: string[] =
           Array.isArray(parsed.stores) && parsed.stores.length > 0
             ? parsed.stores
-            : ['Matriz']
-        );
-        setCreditUsages(
-          Array.isArray(parsed.creditUsages) ? parsed.creditUsages : []
-        );
+            : ['Matriz'];
+        const nextUsagesArr: CreditUsage[] = Array.isArray(parsed.creditUsages)
+          ? parsed.creditUsages
+          : [];
+
+        setBrands(nextBrandsArr);
+        setClaims(nextClaimsArr);
+        setStores(nextStoresArr);
+        setCreditUsages(nextUsagesArr);
+
+        if (firebaseUser?.uid) {
+          void syncLocalWorkspaceToCloud(
+            firebaseUser.uid,
+            nextBrandsArr,
+            nextClaimsArr,
+            nextUsagesArr
+          )
+            .then(() => updateUserProfileInCloud(firebaseUser.uid, { stores: nextStoresArr }))
+            .catch((err) => syncErrorToast('Sincronizar backup', err));
+        }
+
         showToast(
           `Backup restaurado: ${parsed.brands.length} marca(s) e ${parsed.claims.length} tratativa(s).`,
           'success'
@@ -828,6 +1132,13 @@ export default function App() {
         setStores(nextStores);
         setBrands(nextBrands);
         setClaims((prev) => [...importedClaims, ...prev]);
+
+        if (firebaseUser?.uid) {
+          void syncLocalWorkspaceToCloud(firebaseUser.uid, nextBrands, importedClaims, [])
+            .then(() => updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }))
+            .catch((err) => syncErrorToast('Sincronizar importação CSV', err));
+        }
+
         showToast(
           `${importedClaims.length} tratativa(s) importada(s) da planilha SETA.`,
           'success'
@@ -841,13 +1152,166 @@ export default function App() {
   };
 
   const handleConfirmResetAll = () => {
+    const uid = firebaseUser?.uid;
+    const prevClaims = [...claims];
+    const prevBrands = [...brands];
+    const prevUsages = [...creditUsages];
+
     setBrands([]);
     setClaims([]);
     setStores(['Matriz']);
     setCreditUsages([]);
     setIsResetModalOpen(false);
-    showToast('Todos os dados foram zerados.', 'info');
+
+    if (uid) {
+      void Promise.all([
+        ...prevUsages.map((u) => deleteCreditUsageFromCloud(uid, u.id)),
+        ...prevClaims.map((c) => deleteClaimFromCloud(uid, c.id)),
+        ...prevBrands.map((b) => deleteBrandFromCloud(uid, b.id)),
+        updateUserProfileInCloud(uid, { stores: ['Matriz'] }),
+      ]).catch((err) => syncErrorToast('Zerar dados na nuvem', err));
+    }
+
+    showToast('Todos os dados da sua conta foram zerados.', 'info');
   };
+
+  const handleToggleTheme = () => {
+    const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    setUserProfile((prev) => ({ ...prev, theme: nextTheme }));
+    if (firebaseUser?.uid) {
+      void updateUserProfileInCloud(firebaseUser.uid, { theme: nextTheme }).catch(() => {
+        // Silent fallback on theme toggle
+      });
+    }
+  };
+
+  const handleSaveUserProfile = async (patch: {
+    displayName: string;
+    storeName: string;
+    roleTitle: string;
+  }) => {
+    setUserProfile((prev) => ({ ...prev, ...patch }));
+    if (firebaseUser?.uid) {
+      try {
+        await updateUserProfileInCloud(firebaseUser.uid, patch);
+        showToast('Perfil da conta atualizado!', 'success');
+      } catch (err) {
+        syncErrorToast('Salvar perfil', err);
+      }
+    }
+  };
+
+  const handleMigrateLegacyToAccount = async () => {
+    if (!firebaseUser?.uid) return;
+    setIsSyncingCloud(true);
+    try {
+      const legacyState = await loadAppState();
+      const mergedBrands = [...brands];
+      legacyState.brands.forEach((lb) => {
+        if (!mergedBrands.some((b) => b.id === lb.id)) mergedBrands.push(lb);
+      });
+      const mergedClaims = [...claims];
+      legacyState.claims.forEach((lc) => {
+        if (!mergedClaims.some((c) => c.id === lc.id)) mergedClaims.push(lc);
+      });
+      const mergedUsages = [...creditUsages];
+      legacyState.creditUsages.forEach((lu) => {
+        if (!mergedUsages.some((u) => u.id === lu.id)) mergedUsages.push(lu);
+      });
+      const mergedStores = Array.from(new Set([...stores, ...legacyState.stores]));
+
+      await syncLocalWorkspaceToCloud(
+        firebaseUser.uid,
+        mergedBrands,
+        mergedClaims,
+        mergedUsages
+      );
+      await updateUserProfileInCloud(firebaseUser.uid, { stores: mergedStores });
+
+      setBrands(mergedBrands);
+      setClaims(mergedClaims);
+      setCreditUsages(mergedUsages);
+      setStores(mergedStores);
+      setHasLegacyLocalData(false);
+      showToast('Dados locais importados e sincronizados na sua conta!', 'success');
+    } catch (err) {
+      syncErrorToast('Importar dados locais', err);
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const handleSignOutUser = async () => {
+    try {
+      await signOut(auth);
+      showToast('Você saiu da sua conta com segurança.', 'info');
+    } catch {
+      showToast('Não foi possível encerrar a sessão.', 'error');
+    }
+  };
+
+  const handleVerifiedRefresh = async () => {
+    if (!unverifiedUser) return;
+    await unverifiedUser.reload();
+    const refreshed = auth.currentUser;
+    if (refreshed && refreshed.emailVerified) {
+      setUnverifiedUser(null);
+      setFirebaseUser(refreshed);
+      showToast('E-mail confirmado! Bem-vindo ao painel.', 'success');
+    } else {
+      showToast('E-mail ainda não confirmado. Verifique sua caixa de entrada.', 'warning');
+    }
+  };
+
+  // ==================== AUTH GATE VIEWS ====================
+  if (!authReady) {
+    return (
+      <>
+        <div className="ambient-canvas" aria-hidden="true">
+          <div className="orb orb-1" />
+          <div className="orb orb-2" />
+          <div className="orb orb-3" />
+        </div>
+        <div className="min-h-screen flex items-center justify-center p-6">
+          <div className="liquid-glass px-8 py-7 flex flex-col items-center gap-3 text-center">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md">
+              <Footprints className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-bold text-slate-900 dark:text-white">
+              Carregando sessão do usuário...
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Conectando ao ambiente Liquid Glass
+            </p>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (!firebaseUser) {
+    return (
+      <>
+        <div className="ambient-canvas" aria-hidden="true">
+          <div className="orb orb-1" />
+          <div className="orb orb-2" />
+          <div className="orb orb-3" />
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <LoginScreen
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          unverifiedUser={unverifiedUser}
+          onRegistrationMeta={(meta) => {
+            registrationMetaRef.current = meta;
+          }}
+          onVerifiedRefresh={handleVerifiedRefresh}
+          onNotify={showToast}
+        />
+      </>
+    );
+  }
 
   return (
     <>
@@ -866,7 +1330,9 @@ export default function App() {
         approvedCount={approvedCount}
         brandsCount={brands.length}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        userProfile={userProfile}
+        onToggleTheme={handleToggleTheme}
+        onOpenAccountModal={() => setIsAccountModalOpen(true)}
         onOpenBrandModal={() => {
           setEditingBrandId(null);
           setIsBrandModalOpen(true);
@@ -895,6 +1361,7 @@ export default function App() {
             onPaymentFilterChange={setPaymentFilter}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
+            activeClaimId={detailClaimId}
             onOpenClaimModal={() => {
               setEditingClaimId(null);
               setIsClaimModalOpen(true);
@@ -921,6 +1388,7 @@ export default function App() {
             brands={brands}
             claims={claims}
             creditUsages={creditUsages}
+            activeClaimId={detailClaimId}
             onGoToApprovedReport={() => {
               setReportStatusFilter('Aprovada');
               setActiveTab('report');
@@ -970,6 +1438,15 @@ export default function App() {
             stores={stores}
             reportStatusFilter={reportStatusFilter}
             onReportStatusFilterChange={setReportStatusFilter}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === 'deploy' && (
+          <DeployGuideTab
+            devProfile={devProfile}
+            onUpdateDevProfile={setDevProfile}
+            onOpenDevProfileModal={() => setIsDevProfileModalOpen(true)}
             onNotify={showToast}
           />
         )}
@@ -1091,6 +1568,29 @@ export default function App() {
         }}
       />
 
+      <DevProfileModal
+        isOpen={isDevProfileModalOpen}
+        devProfile={devProfile}
+        onClose={() => setIsDevProfileModalOpen(false)}
+        onSave={(nextProfile) => {
+          setDevProfile(nextProfile);
+          setIsDevProfileModalOpen(false);
+          showToast(`Perfil GitHub (@${nextProfile.githubUser}) e Selo Dev atualizados!`, 'success');
+        }}
+      />
+
+      <UserAccountModal
+        isOpen={isAccountModalOpen}
+        userProfile={userProfile}
+        stores={stores}
+        hasLegacyLocalData={hasLegacyLocalData}
+        isSyncingCloud={isSyncingCloud}
+        onClose={() => setIsAccountModalOpen(false)}
+        onSaveProfile={handleSaveUserProfile}
+        onMigrateLegacyToAccount={handleMigrateLegacyToAccount}
+        onSignOut={handleSignOutUser}
+      />
+
       {/* Scroll to Top */}
       <button
         type="button"
@@ -1110,8 +1610,8 @@ export default function App() {
       <div id="singlePrintDocumentContainer" className="hidden" />
 
       {/* Footer */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-4 border-t border-slate-300/40 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
-        <div className="flex flex-wrap items-center gap-2">
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-4 border-t border-slate-300/40 dark:border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 no-print">
+        <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
           <span>Tratativa de Indenizações · Gestão Calçadista, SETA &amp; NFD</span>
           <span aria-hidden="true">·</span>
           <span className="font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">

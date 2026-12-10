@@ -55,14 +55,45 @@ function openAppDatabase(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function loadAppState(): Promise<AppPersistedState> {
+export const DEFAULT_DEV_PROFILE = {
+  githubUser: 'RyannBreston',
+  repoName: 'tratativa-indenizacoes',
+  branchName: 'main',
+  devTitle: 'Dev',
+};
+
+function normalizeDevProfile(savedProfile?: Partial<typeof DEFAULT_DEV_PROFILE>) {
+  const merged = { ...DEFAULT_DEV_PROFILE, ...(savedProfile || {}) };
+  if (
+    !merged.githubUser ||
+    merged.githubUser === 'supermodadiasdavila' ||
+    merged.githubUser === 'seu-usuario'
+  ) {
+    merged.githubUser = DEFAULT_DEV_PROFILE.githubUser;
+  }
+  return merged;
+}
+
+function getScopedStateKey(uid?: string): string {
+  return uid ? `${STATE_KEY}_user_${uid}` : STATE_KEY;
+}
+
+function getScopedLocalStorageKey(uid?: string): string {
+  return uid ? `${LEGACY_STORAGE_KEY}_user_${uid}` : LEGACY_STORAGE_KEY;
+}
+
+export async function loadAppState(uid?: string): Promise<AppPersistedState> {
   const fallback: AppPersistedState = {
     brands: [],
     claims: [],
     stores: ['Matriz'],
     creditUsages: [],
     theme: 'light',
+    devProfile: { ...DEFAULT_DEV_PROFILE },
   };
+
+  const stateKey = getScopedStateKey(uid);
+  const localKey = getScopedLocalStorageKey(uid);
 
   const db = await openAppDatabase();
   if (db) {
@@ -70,7 +101,7 @@ export async function loadAppState(): Promise<AppPersistedState> {
       const saved = await new Promise<Partial<AppPersistedState> | null>((resolve) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
-        const req = store.get(STATE_KEY);
+        const req = store.get(stateKey);
         req.onsuccess = () => resolve((req.result as Partial<AppPersistedState>) || null);
         req.onerror = () => resolve(null);
       });
@@ -81,6 +112,7 @@ export async function loadAppState(): Promise<AppPersistedState> {
           stores: Array.isArray(saved.stores) && saved.stores.length > 0 ? saved.stores : ['Matriz'],
           creditUsages: Array.isArray(saved.creditUsages) ? saved.creditUsages : [],
           theme: saved.theme === 'dark' ? 'dark' : 'light',
+          devProfile: normalizeDevProfile(saved.devProfile),
           updatedAt: saved.updatedAt,
         };
       }
@@ -90,7 +122,7 @@ export async function loadAppState(): Promise<AppPersistedState> {
   }
 
   try {
-    const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    const legacyRaw = window.localStorage.getItem(localKey);
     if (legacyRaw) {
       const parsed = JSON.parse(legacyRaw) as Partial<AppPersistedState>;
       return {
@@ -99,6 +131,7 @@ export async function loadAppState(): Promise<AppPersistedState> {
         stores: Array.isArray(parsed.stores) && parsed.stores.length > 0 ? parsed.stores : ['Matriz'],
         creditUsages: Array.isArray(parsed.creditUsages) ? parsed.creditUsages : [],
         theme: parsed.theme === 'dark' ? 'dark' : 'light',
+        devProfile: normalizeDevProfile(parsed.devProfile),
       };
     }
   } catch {
@@ -108,11 +141,14 @@ export async function loadAppState(): Promise<AppPersistedState> {
   return fallback;
 }
 
-export async function saveAppState(state: AppPersistedState): Promise<boolean> {
+export async function saveAppState(state: AppPersistedState, uid?: string): Promise<boolean> {
   const payload: AppPersistedState = {
     ...state,
     updatedAt: new Date().toISOString(),
   };
+
+  const stateKey = getScopedStateKey(uid);
+  const localKey = getScopedLocalStorageKey(uid);
 
   let persisted = false;
   const db = await openAppDatabase();
@@ -121,7 +157,7 @@ export async function saveAppState(state: AppPersistedState): Promise<boolean> {
       await new Promise<boolean>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
-        const req = store.put(payload, STATE_KEY);
+        const req = store.put(payload, stateKey);
         req.onsuccess = () => resolve(true);
         req.onerror = () => reject(req.error);
       });
@@ -133,7 +169,7 @@ export async function saveAppState(state: AppPersistedState): Promise<boolean> {
 
   if (!persisted) {
     try {
-      window.localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+      window.localStorage.setItem(localKey, JSON.stringify(payload));
       persisted = true;
     } catch {
       persisted = false;
