@@ -61,6 +61,10 @@ function mapFirebaseAuthError(error: unknown): {
       return { message: 'E-mail ou senha incorretos. Verifique os dados e tente novamente.' };
     case 'auth/invalid-email':
       return { message: 'Informe um endereço de e-mail válido.' };
+    case 'auth/missing-email':
+      return { message: 'Informe seu endereço de e-mail antes de continuar.' };
+    case 'auth/missing-password':
+      return { message: 'Informe sua senha antes de continuar.' };
     case 'auth/email-already-in-use':
       return { message: 'Este e-mail já está cadastrado. Use a aba "Entrar" para acessar.' };
     case 'auth/weak-password':
@@ -128,14 +132,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
 
-    const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setErrorMsg('Informe seu endereço de e-mail.');
+    const formElements = e.currentTarget.elements;
+    const rawEmail =
+      (formElements.namedItem('email') as HTMLInputElement | null)?.value ?? email;
+    const rawPassword =
+      (formElements.namedItem('password') as HTMLInputElement | null)?.value ?? password;
+    const rawConfirmPassword =
+      (formElements.namedItem('confirmPassword') as HTMLInputElement | null)?.value ??
+      confirmPassword;
+    const rawDisplayName =
+      (formElements.namedItem('displayName') as HTMLInputElement | null)?.value ?? displayName;
+    const rawStoreName =
+      (formElements.namedItem('storeName') as HTMLInputElement | null)?.value ?? storeName;
+
+    const cleanEmail = rawEmail.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Informe um endereço de e-mail válido.');
       return;
     }
 
@@ -154,23 +171,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    if (!password) {
+    if (!rawPassword) {
       setErrorMsg('Informe sua senha.');
       return;
     }
 
     if (mode === 'register') {
-      const cleanName = displayName.trim();
-      const cleanStore = storeName.trim() || 'Matriz';
+      const cleanName = rawDisplayName.trim();
+      const cleanStore = rawStoreName.trim() || 'Matriz';
       if (!cleanName) {
         setErrorMsg('Informe seu nome completo.');
         return;
       }
-      if (password.length < 6) {
+      if (rawPassword.length < 6) {
         setErrorMsg('A senha precisa ter no mínimo 6 caracteres.');
         return;
       }
-      if (password !== confirmPassword) {
+      if (rawPassword !== rawConfirmPassword) {
         setErrorMsg('As senhas digitadas não conferem.');
         return;
       }
@@ -178,7 +195,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setIsSubmitting(true);
       try {
         onRegistrationMeta({ displayName: cleanName, storeName: cleanStore });
-        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, rawPassword);
         await updateProfile(cred.user, { displayName: cleanName });
         await sendEmailVerification(cred.user);
         onNotify('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', 'info');
@@ -193,7 +210,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     setIsSubmitting(true);
     try {
-      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      await signInWithEmailAndPassword(auth, cleanEmail, rawPassword);
       onNotify('Login realizado com sucesso!', 'success');
     } catch (error) {
       const parsed = mapFirebaseAuthError(error);
@@ -539,6 +556,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             id="authName"
+                            name="displayName"
                             type="text"
                             required
                             value={displayName}
@@ -559,6 +577,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             id="authStore"
+                            name="storeName"
                             type="text"
                             value={storeName}
                             onChange={(e) => setStoreName(e.target.value)}
@@ -581,6 +600,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="authEmail"
+                        name="email"
                         type="email"
                         required
                         autoComplete="email"
@@ -619,6 +639,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="authPassword"
+                          name="password"
                           type={showPassword ? 'text' : 'password'}
                           required
                           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -655,6 +676,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="authConfirmPassword"
+                          name="confirmPassword"
                           type={showPassword ? 'text' : 'password'}
                           required
                           autoComplete="new-password"
