@@ -5,16 +5,20 @@ import { auth } from './firebase';
 import type {
   Brand,
   Claim,
+  ClaimPhoto,
   ClaimStatus,
   CreditUsage,
   DevProfile,
   NfdFile,
   TabId,
+  TeamInfo,
+  TeamMember,
   ThemeMode,
   ToastItem,
   ToastType,
   UserProfileData,
   ViewMode,
+  WorkspaceTarget,
 } from './types/indemnity';
 import {
   buildBoxLabelHtml,
@@ -35,19 +39,28 @@ import {
   triggerSingleDocumentPrint,
 } from './utils/storage';
 import {
+  createTeamWorkspace,
   deleteBrandFromCloud,
   deleteClaimFromCloud,
   deleteCreditUsageFromCloud,
+  joinTeamByInviteCode,
   loadOrCreateUserProfile,
-  loadUserWorkspaceFromCloud,
+  loadTeamInfoAndMembers,
+  loadWorkspaceFromCloud,
+  regenerateTeamInviteCode,
+  removeTeamMember,
   saveBrandToCloud,
   saveClaimToCloud,
   saveCreditUsageToCloud,
+  subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
   updateClaimStatusInCloud,
+  updateTeamStoresInCloud,
   updateUserProfileInCloud,
+  type AttachmentSyncResult,
 } from './services/firestoreSync';
 import { ToastContainer } from './components/ToastContainer';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { DashboardTab } from './components/DashboardTab';
@@ -92,6 +105,8 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [unverifiedUser, setUnverifiedUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileData>(DEFAULT_USER_PROFILE);
+  const [teamInfo, setTeamInfo] = useState<TeamInfo | null>(null);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [hasLegacyLocalData, setHasLegacyLocalData] = useState(false);
@@ -188,6 +203,8 @@ export default function App() {
         setFirebaseUser(null);
         setUnverifiedUser(null);
         setUserProfile(DEFAULT_USER_PROFILE);
+        setTeamInfo(null);
+        setTeamMembers([]);
         setBrands([]);
         setClaims([]);
         setStores(['Matriz']);
@@ -214,7 +231,59 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Load User-Scoped Workspace (Firestore + IndexedDB Attachments)
+  const hydratePersonalWorkspace = useCallback(
+    async (user: User, profile: UserProfileData) => {
+      const uid = user.uid;
+      const target: WorkspaceTarget = { kind: 'personal', uid };
+      const [localScoped, cloudWorkspace] = await Promise.all([
+        loadAppState(uid),
+        loadWorkspaceFromCloud(target),
+      ]);
+
+      const localClaimMap = new Map(localScoped.claims.map((c) => [c.id, c]));
+
+      const mergedBrands =
+        cloudWorkspace.brands.length > 0 ? cloudWorkspace.brands : localScoped.brands;
+
+      const mergedClaims =
+        cloudWorkspace.claims.length > 0
+          ? cloudWorkspace.claims.map((cloudClaim) => {
+              const localMatch = localClaimMap.get(cloudClaim.id);
+              if (!localMatch) return cloudClaim;
+              return {
+                ...cloudClaim,
+                photos:
+                  cloudClaim.photos.length > 0
+                    ? cloudClaim.photos
+                    : localMatch.photos,
+                nfdFile: cloudClaim.nfdFile || localMatch.nfdFile,
+                timeline:
+                  cloudClaim.timeline.length > 0
+                    ? cloudClaim.timeline
+                    : localMatch.timeline,
+              };
+            })
+          : localScoped.claims;
+
+      const mergedUsages =
+        cloudWorkspace.creditUsages.length > 0
+          ? cloudWorkspace.creditUsages
+          : localScoped.creditUsages;
+
+      setTeamInfo(null);
+      setTeamMembers([]);
+      setBrands(mergedBrands);
+      setClaims(mergedClaims);
+      setStores(profile.stores.length > 0 ? profile.stores : localScoped.stores);
+      setCreditUsages(mergedUsages);
+      if (localScoped.devProfile) setDevProfile(localScoped.devProfile);
+      setSaveLabel('Sincronizado com sua conta');
+      setIsLoaded(true);
+    },
+    []
+  );
+
+  // Load Initial User Profile & Detect Legacy Local Data
   useEffect(() => {
     if (!firebaseUser) return;
     let active = true;
@@ -233,58 +302,39 @@ export default function App() {
           }),
         ]);
         registrationMetaRef.current = null;
-
         if (!active) return;
 
         const hasLegacy = legacyState.brands.length > 0 || legacyState.claims.length > 0;
         setHasLegacyLocalData(hasLegacy);
 
-        const cloudWorkspace = await loadUserWorkspaceFromCloud(uid);
-        if (!active) return;
+        // Verify team still exists if profile references an activeTeamId
+        let resolvedProfile = profile;
+        if (profile.activeTeamId) {
+          const teamCheck = await loadTeamInfoAndMembers(profile.activeTeamId);
+          if (!active) return;
+          if (!teamCheck.team) {
+            resolvedProfile = { ...profile, activeTeamId: '' };
+            void updateUserProfileInCloud(uid, { activeTeamId: '' }).catch(() => {
+              // ignore cleanup failure
+            });
+          } else {
+            setTeamInfo(teamCheck.team);
+            setTeamMembers(teamCheck.members);
+          }
+        }
 
-        // Hydrate photo & NFD file binary attachments from user-scoped IndexedDB
-        const localClaimMap = new Map(localScoped.claims.map((c) => [c.id, c]));
-
-        const mergedBrands =
-          cloudWorkspace.brands.length > 0 ? cloudWorkspace.brands : localScoped.brands;
-
-        const mergedClaims =
-          cloudWorkspace.claims.length > 0
-            ? cloudWorkspace.claims.map((cloudClaim) => {
-                const localMatch = localClaimMap.get(cloudClaim.id);
-                if (!localMatch) return cloudClaim;
-                return {
-                  ...cloudClaim,
-                  photos:
-                    Array.isArray(localMatch.photos) && localMatch.photos.length > 0
-                      ? localMatch.photos
-                      : cloudClaim.photos,
-                  nfdFile: localMatch.nfdFile || cloudClaim.nfdFile,
-                  timeline:
-                    Array.isArray(localMatch.timeline) && localMatch.timeline.length > 0
-                      ? localMatch.timeline
-                      : cloudClaim.timeline,
-                };
-              })
-            : localScoped.claims;
-
-        const mergedUsages =
-          cloudWorkspace.creditUsages.length > 0
-            ? cloudWorkspace.creditUsages
-            : localScoped.creditUsages;
-
-        setUserProfile(profile);
-        setBrands(mergedBrands);
-        setClaims(mergedClaims);
-        setStores(profile.stores.length > 0 ? profile.stores : localScoped.stores);
-        setCreditUsages(mergedUsages);
-        setTheme(profile.theme || localScoped.theme);
+        setUserProfile(resolvedProfile);
+        setTheme(resolvedProfile.theme || localScoped.theme);
         if (localScoped.devProfile) setDevProfile(localScoped.devProfile);
-        setSaveLabel('Sincronizado com sua conta');
-        setIsLoaded(true);
+
+        // If user has no active team, hydrate personal workspace directly.
+        // If user has activeTeamId, the real-time team listener effect takes over.
+        if (!resolvedProfile.activeTeamId) {
+          await hydratePersonalWorkspace(firebaseUser, resolvedProfile);
+          if (active) setIsSyncingCloud(false);
+        }
       } catch (error) {
         if (!active) return;
-        // Fallback cleanly to user-scoped IndexedDB if cloud read fails
         const localScoped = await loadAppState(uid);
         if (!active) return;
         setUserProfile({
@@ -293,29 +343,87 @@ export default function App() {
           displayName: firebaseUser.displayName || firebaseUser.email || 'Usuário',
           email: firebaseUser.email || '',
           photoUrl: firebaseUser.photoURL || '',
+          activeTeamId: '',
         });
+        setTeamInfo(null);
+        setTeamMembers([]);
         setBrands(localScoped.brands);
         setClaims(localScoped.claims);
         setStores(localScoped.stores);
         setCreditUsages(localScoped.creditUsages);
         setSaveLabel('Modo local da conta');
         setIsLoaded(true);
+        setIsSyncingCloud(false);
         console.error('Erro ao sincronizar conta:', error);
         showToast('Não foi possível sincronizar a nuvem agora; usando cache da sua conta.', 'warning');
-      } finally {
-        if (active) setIsSyncingCloud(false);
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [firebaseUser]);
+  }, [firebaseUser, hydratePersonalWorkspace, showToast]);
 
-  // Auto-persist attachment cache & state in User-Scoped IndexedDB
+  // Real-time Team Workspace Subscription when userProfile.activeTeamId is set
+  useEffect(() => {
+    if (!firebaseUser || !userProfile.activeTeamId) return;
+    const teamId = userProfile.activeTeamId;
+    setIsSyncingCloud(true);
+
+    const unsubscribe = subscribeTeamWorkspace(teamId, {
+      onTeamInfo: (team) => {
+        if (!team) {
+          // Team deleted or membership revoked
+          setTeamInfo(null);
+          setTeamMembers([]);
+          setUserProfile((prev) => ({ ...prev, activeTeamId: '' }));
+          void updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' }).catch(() => {});
+          showToast('Você foi desconectado da equipe compartilhada. Voltando ao espaço pessoal.', 'warning');
+          return;
+        }
+        setTeamInfo(team);
+        setStores(team.stores.length > 0 ? team.stores : ['Matriz']);
+      },
+      onMembers: (members) => {
+        setTeamMembers(members);
+      },
+      onBrands: (nextBrands) => {
+        setBrands(nextBrands);
+      },
+      onClaims: (nextClaims) => {
+        setClaims(nextClaims);
+        setSaveLabel('Sincronizado ao vivo (Equipe)');
+        setIsLoaded(true);
+        setIsSyncingCloud(false);
+      },
+      onCreditUsages: (nextUsages) => {
+        setCreditUsages(nextUsages);
+      },
+      onError: (err) => {
+        console.error('Erro na sincronização em tempo real da equipe:', err);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions')) {
+          setTeamInfo(null);
+          setTeamMembers([]);
+          setUserProfile((prev) => ({ ...prev, activeTeamId: '' }));
+          void updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' }).catch(() => {});
+          showToast('Sem permissão para acessar esta equipe. Retornando ao espaço pessoal.', 'warning');
+        }
+        setIsLoaded(true);
+        setIsSyncingCloud(false);
+      },
+    });
+
+    return unsubscribe;
+  }, [firebaseUser, userProfile.activeTeamId, showToast]);
+
+  // Auto-persist attachment cache & state in Scoped IndexedDB (personal vs team)
   useEffect(() => {
     if (!isLoaded || !firebaseUser) return;
     let active = true;
+    const cacheScope = userProfile.activeTeamId
+      ? `team_${userProfile.activeTeamId}`
+      : firebaseUser.uid;
     void saveAppState(
       {
         brands,
@@ -325,7 +433,7 @@ export default function App() {
         theme,
         devProfile,
       },
-      firebaseUser.uid
+      cacheScope
     ).then((ok) => {
       if (!active) return;
       if (ok) {
@@ -334,7 +442,11 @@ export default function App() {
           minute: '2-digit',
           second: '2-digit',
         });
-        setSaveLabel(`Sincronizado às ${nowStr}`);
+        setSaveLabel(
+          userProfile.activeTeamId
+            ? `Equipe sincronizada às ${nowStr}`
+            : `Sincronizado às ${nowStr}`
+        );
       } else {
         setSaveLabel('Salvo em memória (use Exportar Backup)');
       }
@@ -342,7 +454,17 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [isLoaded, firebaseUser, brands, claims, stores, creditUsages, theme, devProfile]);
+  }, [
+    isLoaded,
+    firebaseUser,
+    userProfile.activeTeamId,
+    brands,
+    claims,
+    stores,
+    creditUsages,
+    theme,
+    devProfile,
+  ]);
 
   // Scroll Top Observer
   useEffect(() => {
@@ -430,6 +552,14 @@ export default function App() {
     [claims, detailClaimId]
   );
 
+  const workspaceTarget = useMemo<WorkspaceTarget | null>(() => {
+    if (!firebaseUser?.uid) return null;
+    if (userProfile.activeTeamId) {
+      return { kind: 'team', teamId: userProfile.activeTeamId, uid: firebaseUser.uid };
+    }
+    return { kind: 'personal', uid: firebaseUser.uid };
+  }, [firebaseUser?.uid, userProfile.activeTeamId]);
+
   const batchChargeBrand = useMemo(
     () => brands.find((b) => b.id === batchChargeBrandId) || null,
     [brands, batchChargeBrandId]
@@ -448,19 +578,27 @@ export default function App() {
     }
   };
 
+  const handleAttachmentSyncResult = (res: AttachmentSyncResult) => {
+    if (res.skippedOversizedFiles.length > 0) {
+      showToast(
+        `Anexo grande (${res.skippedOversizedFiles.join(', ')}) mantido localmente; arquivos maiores que ~500 KB ficam só neste aparelho.`,
+        'warning'
+      );
+    }
+  };
+
   const handleSaveBrand = (
     payload: Omit<Brand, 'id'>,
     editingId: string | null
   ) => {
-    const uid = firebaseUser?.uid;
     if (editingId) {
       const existing = brands.find((b) => b.id === editingId);
       const updatedBrand: Brand = existing ? { ...existing, ...payload } : { id: editingId, ...payload };
       setBrands((prev) =>
         prev.map((b) => (b.id === editingId ? updatedBrand : b))
       );
-      if (uid) {
-        void saveBrandToCloud(uid, updatedBrand, true).catch((err) =>
+      if (workspaceTarget) {
+        void saveBrandToCloud(workspaceTarget, updatedBrand, true).catch((err) =>
           syncErrorToast('Atualizar marca', err)
         );
       }
@@ -470,8 +608,8 @@ export default function App() {
       const newBrand: Brand = { id: newId, ...payload };
       setBrands((prev) => [...prev, newBrand]);
       setNewlyCreatedBrandId(newId);
-      if (uid) {
-        void saveBrandToCloud(uid, newBrand, false).catch((err) =>
+      if (workspaceTarget) {
+        void saveBrandToCloud(workspaceTarget, newBrand, false).catch((err) =>
           syncErrorToast('Salvar marca', err)
         );
       }
@@ -490,8 +628,8 @@ export default function App() {
       return;
     }
     setBrands((prev) => prev.filter((b) => b.id !== brandId));
-    if (firebaseUser?.uid) {
-      void deleteBrandFromCloud(firebaseUser.uid, brandId).catch((err) =>
+    if (workspaceTarget) {
+      void deleteBrandFromCloud(workspaceTarget, brandId).catch((err) =>
         syncErrorToast('Remover marca', err)
       );
     }
@@ -499,7 +637,7 @@ export default function App() {
   };
 
   const commitSaveClaim = (payload: ClaimFormPayload, editingId: string | null) => {
-    const uid = firebaseUser?.uid;
+    const actorName = userProfile.displayName || undefined;
     if (editingId) {
       const target = claims.find((c) => c.id === editingId);
       if (!target) return;
@@ -516,12 +654,13 @@ export default function App() {
         ...target,
         ...payload,
         timeline: nextTimeline,
+        updatedByName: actorName,
       };
       setClaims((prev) => prev.map((c) => (c.id === editingId ? updatedClaim : c)));
-      if (uid) {
-        void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
-          syncErrorToast('Atualizar tratativa', err)
-        );
+      if (workspaceTarget) {
+        void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
+          .then(handleAttachmentSyncResult)
+          .catch((err) => syncErrorToast('Atualizar tratativa', err));
       }
       showToast('Tratativa atualizada e salva!', 'success');
     } else {
@@ -532,6 +671,7 @@ export default function App() {
         id: `clm-${Date.now()}`,
         protocol,
         ...payload,
+        updatedByName: actorName,
         timeline: [
           {
             at: formatNowTimestampBR(),
@@ -540,10 +680,10 @@ export default function App() {
         ],
       };
       setClaims((prev) => [newClaim, ...prev]);
-      if (uid) {
-        void saveClaimToCloud(uid, newClaim, false).catch((err) =>
-          syncErrorToast('Salvar tratativa', err)
-        );
+      if (workspaceTarget) {
+        void saveClaimToCloud(workspaceTarget, newClaim, false, actorName)
+          .then(handleAttachmentSyncResult)
+          .catch((err) => syncErrorToast('Salvar tratativa', err));
       }
       showToast(`Tratativa ${protocol} salva com sucesso!`, 'success');
     }
@@ -584,33 +724,48 @@ export default function App() {
   };
 
   const appendTimelineEntry = (claimId: string, text: string) => {
-    setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== claimId) return c;
-        const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-        timeline.unshift({ at: formatNowTimestampBR(), text });
-        return { ...c, timeline };
-      })
-    );
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({ at: formatNowTimestampBR(), text });
+    const updatedClaim: Claim = { ...target, timeline, updatedByName: actorName };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void updateClaimStatusInCloud(
+        workspaceTarget,
+        claimId,
+        target.status,
+        timeline,
+        actorName
+      ).catch((err) => syncErrorToast('Registrar histórico', err));
+    }
   };
 
   const handleQuickStatusChange = (claimId: string, newStatus: ClaimStatus) => {
-    const uid = firebaseUser?.uid;
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Status alterado para "${newStatus}".`,
+    });
     setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== claimId) return c;
-        const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-        timeline.unshift({
-          at: formatNowTimestampBR(),
-          text: `Status alterado para "${newStatus}".`,
-        });
-        return { ...c, status: newStatus, timeline };
-      })
+      prev.map((c) =>
+        c.id === claimId
+          ? { ...c, status: newStatus, timeline, updatedByName: actorName }
+          : c
+      )
     );
-    if (uid) {
-      void updateClaimStatusInCloud(uid, claimId, newStatus).catch((err) =>
-        syncErrorToast('Alterar status', err)
-      );
+    if (workspaceTarget) {
+      void updateClaimStatusInCloud(
+        workspaceTarget,
+        claimId,
+        newStatus,
+        timeline,
+        actorName
+      ).catch((err) => syncErrorToast('Alterar status', err));
     }
     showToast(`Status atualizado para "${newStatus}".`, 'success');
   };
@@ -618,39 +773,49 @@ export default function App() {
   const handleKanbanDrop = (claimId: string, targetStatus: ClaimStatus) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || target.status === targetStatus) return;
-    const uid = firebaseUser?.uid;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Etapa alterada no Kanban: "${target.status}" → "${targetStatus}".`,
+    });
     setClaims((prev) =>
-      prev.map((c) => {
-        if (c.id !== claimId) return c;
-        const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
-        timeline.unshift({
-          at: formatNowTimestampBR(),
-          text: `Etapa alterada no Kanban: "${c.status}" → "${targetStatus}".`,
-        });
-        return { ...c, status: targetStatus, timeline };
-      })
+      prev.map((c) =>
+        c.id === claimId
+          ? { ...c, status: targetStatus, timeline, updatedByName: actorName }
+          : c
+      )
     );
-    if (uid) {
-      void updateClaimStatusInCloud(uid, claimId, targetStatus).catch((err) =>
-        syncErrorToast('Mover card no Kanban', err)
-      );
+    if (workspaceTarget) {
+      void updateClaimStatusInCloud(
+        workspaceTarget,
+        claimId,
+        targetStatus,
+        timeline,
+        actorName
+      ).catch((err) => syncErrorToast('Mover card no Kanban', err));
     }
     showToast(`${target.protocol} movida para "${targetStatus}"!`, 'success');
   };
 
   const handleQuickPaymentChange = (claimId: string, paymentMethod: string) => {
-    const uid = firebaseUser?.uid;
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
       at: formatNowTimestampBR(),
       text: `Forma de ressarcimento definida: ${paymentMethod}.`,
     });
-    const updatedClaim: Claim = { ...target, paymentMethod, timeline };
+    const updatedClaim: Claim = {
+      ...target,
+      paymentMethod,
+      timeline,
+      updatedByName: actorName,
+    };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
-    if (uid) {
-      void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
+    if (workspaceTarget) {
+      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName).catch((err) =>
         syncErrorToast('Atualizar pagamento', err)
       );
     }
@@ -662,9 +827,9 @@ export default function App() {
     nfdFile: NfdFile,
     nfdNumber?: string
   ) => {
-    const uid = firebaseUser?.uid;
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    const actorName = userProfile.displayName || undefined;
     const nextNfdNumber = target.nfdNumber || nfdNumber || '';
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -676,21 +841,70 @@ export default function App() {
       nfdFile,
       nfdNumber: nextNfdNumber,
       timeline,
+      updatedByName: actorName,
     };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
-    if (uid) {
-      void saveClaimToCloud(uid, updatedClaim, true).catch((err) =>
-        syncErrorToast('Anexar NFD', err)
-      );
+    if (workspaceTarget) {
+      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
+        .then(handleAttachmentSyncResult)
+        .catch((err) => syncErrorToast('Anexar NFD', err));
     }
     showToast(`NFD "${nfdFile.name}" vinculada com sucesso!`, 'success');
+  };
+
+  const handleAddPhotosToClaim = (claimId: string, newPhotos: ClaimPhoto[]) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target || newPhotos.length === 0) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `${newPhotos.length} foto(s) de evidência adicionada(s).`,
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      photos: [...(Array.isArray(target.photos) ? target.photos : []), ...newPhotos],
+      timeline,
+      updatedByName: actorName,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
+        .then(handleAttachmentSyncResult)
+        .catch((err) => syncErrorToast('Enviar fotos', err));
+    }
+    showToast(`${newPhotos.length} foto(s) adicionada(s) e sincronizada(s)!`, 'success');
+  };
+
+  const handleRemovePhotoFromClaim = (claimId: string, photoId: string) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: 'Foto de evidência removida.',
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      photos: (target.photos || []).filter((p) => p.id !== photoId),
+      timeline,
+      updatedByName: actorName,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName).catch((err) =>
+        syncErrorToast('Remover foto', err)
+      );
+    }
+    showToast('Foto removida da tratativa.', 'info');
   };
 
   const handleDeleteClaim = (claimId: string) => {
     setClaims((prev) => prev.filter((c) => c.id !== claimId));
     setDetailClaimId(null);
-    if (firebaseUser?.uid) {
-      void deleteClaimFromCloud(firebaseUser.uid, claimId).catch((err) =>
+    if (workspaceTarget) {
+      void deleteClaimFromCloud(workspaceTarget, claimId).catch((err) =>
         syncErrorToast('Remover tratativa', err)
       );
     }
@@ -798,6 +1012,8 @@ export default function App() {
 
   // ==================== BATCH CHARGE, PICKUP MANIFEST, CREDIT & STORES ====================
   const logBatchCharge = (brandId: string, channelLabel: string) => {
+    const actorName = userProfile.displayName || undefined;
+    const updatedClaims: Claim[] = [];
     setClaims((prev) =>
       prev.map((c) => {
         if (
@@ -809,11 +1025,20 @@ export default function App() {
             at: formatNowTimestampBR(),
             text: `Cobrança em lote enviada para ${channelLabel}.`,
           });
-          return { ...c, timeline };
+          const next = { ...c, timeline, updatedByName: actorName };
+          updatedClaims.push(next);
+          return next;
         }
         return c;
       })
     );
+    if (workspaceTarget && updatedClaims.length > 0) {
+      void Promise.all(
+        updatedClaims.map((uc) =>
+          updateClaimStatusInCloud(workspaceTarget, uc.id, uc.status, uc.timeline, actorName)
+        )
+      ).catch((err) => syncErrorToast('Registrar cobrança em lote', err));
+    }
   };
 
   const handleCopyBatchCharge = (brandId: string, msg: string) => {
@@ -852,6 +1077,7 @@ export default function App() {
     const selectedClaims = claims.filter((c) => params.selectedIds.includes(c.id));
 
     if (params.autoUpdateStatus) {
+      const actorName = userProfile.displayName || undefined;
       const nextPhysical = params.carrier.toLowerCase().includes('rep')
         ? 'Coletado pelo representante'
         : 'Enviado via transportadora / Correios';
@@ -872,16 +1098,17 @@ export default function App() {
                 ? `${manifestNum} (${params.carrier})`
                 : c.trackingCode,
             timeline,
+            updatedByName: actorName,
           };
         });
 
       const updatedMap = new Map(updatedManifestClaims.map((uc) => [uc.id, uc]));
       setClaims((prev) => prev.map((c) => updatedMap.get(c.id) || c));
 
-      if (firebaseUser?.uid) {
-        const uid = firebaseUser.uid;
+      if (workspaceTarget) {
+        const target = workspaceTarget;
         void Promise.all(
-          updatedManifestClaims.map((uc) => saveClaimToCloud(uid, uc, true))
+          updatedManifestClaims.map((uc) => saveClaimToCloud(target, uc, true, actorName))
         ).catch((err) => syncErrorToast('Atualizar coleta no romaneio', err));
       }
     }
@@ -903,8 +1130,8 @@ export default function App() {
   const handleSaveCreditUsage = (payload: Omit<CreditUsage, 'id'>) => {
     const newUsage: CreditUsage = { id: `cred-${Date.now()}`, ...payload };
     setCreditUsages((prev) => [newUsage, ...prev]);
-    if (firebaseUser?.uid) {
-      void saveCreditUsageToCloud(firebaseUser.uid, newUsage, false).catch((err) =>
+    if (workspaceTarget) {
+      void saveCreditUsageToCloud(workspaceTarget, newUsage, false).catch((err) =>
         syncErrorToast('Salvar abatimento', err)
       );
     }
@@ -917,12 +1144,26 @@ export default function App() {
 
   const handleDeleteCreditUsage = (usageId: string) => {
     setCreditUsages((prev) => prev.filter((u) => u.id !== usageId));
-    if (firebaseUser?.uid) {
-      void deleteCreditUsageFromCloud(firebaseUser.uid, usageId).catch((err) =>
+    if (workspaceTarget) {
+      void deleteCreditUsageFromCloud(workspaceTarget, usageId).catch((err) =>
         syncErrorToast('Remover abatimento', err)
       );
     }
     showToast('Lançamento de abatimento removido.', 'info');
+  };
+
+  const persistWorkspaceStores = (nextStores: string[]) => {
+    if (!firebaseUser?.uid) return;
+    if (userProfile.activeTeamId) {
+      void updateTeamStoresInCloud(userProfile.activeTeamId, nextStores).catch((err) =>
+        syncErrorToast('Atualizar lojas da equipe', err)
+      );
+    } else {
+      setUserProfile((prev) => ({ ...prev, stores: nextStores }));
+      void updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }).catch((err) =>
+        syncErrorToast('Atualizar lojas', err)
+      );
+    }
   };
 
   const handleAddStore = (name: string) => {
@@ -932,11 +1173,7 @@ export default function App() {
     }
     const nextStores = [...stores, name];
     setStores(nextStores);
-    if (firebaseUser?.uid) {
-      void updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }).catch((err) =>
-        syncErrorToast('Atualizar lojas', err)
-      );
-    }
+    persistWorkspaceStores(nextStores);
     showToast(`Loja "${name}" adicionada!`, 'success');
   };
 
@@ -944,11 +1181,7 @@ export default function App() {
     const filtered = stores.filter((s) => s !== name);
     const nextStores = filtered.length > 0 ? filtered : ['Matriz'];
     setStores(nextStores);
-    if (firebaseUser?.uid) {
-      void updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }).catch((err) =>
-        syncErrorToast('Atualizar lojas', err)
-      );
-    }
+    persistWorkspaceStores(nextStores);
     showToast('Loja removida da lista.', 'info');
   };
 
@@ -1004,14 +1237,15 @@ export default function App() {
         setStores(nextStoresArr);
         setCreditUsages(nextUsagesArr);
 
-        if (firebaseUser?.uid) {
+        if (workspaceTarget) {
           void syncLocalWorkspaceToCloud(
-            firebaseUser.uid,
+            workspaceTarget,
             nextBrandsArr,
             nextClaimsArr,
-            nextUsagesArr
+            nextUsagesArr,
+            userProfile.displayName
           )
-            .then(() => updateUserProfileInCloud(firebaseUser.uid, { stores: nextStoresArr }))
+            .then(() => persistWorkspaceStores(nextStoresArr))
             .catch((err) => syncErrorToast('Sincronizar backup', err));
         }
 
@@ -1133,9 +1367,15 @@ export default function App() {
         setBrands(nextBrands);
         setClaims((prev) => [...importedClaims, ...prev]);
 
-        if (firebaseUser?.uid) {
-          void syncLocalWorkspaceToCloud(firebaseUser.uid, nextBrands, importedClaims, [])
-            .then(() => updateUserProfileInCloud(firebaseUser.uid, { stores: nextStores }))
+        if (workspaceTarget) {
+          void syncLocalWorkspaceToCloud(
+            workspaceTarget,
+            nextBrands,
+            importedClaims,
+            [],
+            userProfile.displayName
+          )
+            .then(() => persistWorkspaceStores(nextStores))
             .catch((err) => syncErrorToast('Sincronizar importação CSV', err));
         }
 
@@ -1152,7 +1392,6 @@ export default function App() {
   };
 
   const handleConfirmResetAll = () => {
-    const uid = firebaseUser?.uid;
     const prevClaims = [...claims];
     const prevBrands = [...brands];
     const prevUsages = [...creditUsages];
@@ -1163,16 +1402,18 @@ export default function App() {
     setCreditUsages([]);
     setIsResetModalOpen(false);
 
-    if (uid) {
+    if (workspaceTarget) {
+      const target = workspaceTarget;
       void Promise.all([
-        ...prevUsages.map((u) => deleteCreditUsageFromCloud(uid, u.id)),
-        ...prevClaims.map((c) => deleteClaimFromCloud(uid, c.id)),
-        ...prevBrands.map((b) => deleteBrandFromCloud(uid, b.id)),
-        updateUserProfileInCloud(uid, { stores: ['Matriz'] }),
-      ]).catch((err) => syncErrorToast('Zerar dados na nuvem', err));
+        ...prevUsages.map((u) => deleteCreditUsageFromCloud(target, u.id)),
+        ...prevClaims.map((c) => deleteClaimFromCloud(target, c.id)),
+        ...prevBrands.map((b) => deleteBrandFromCloud(target, b.id)),
+      ])
+        .then(() => persistWorkspaceStores(['Matriz']))
+        .catch((err) => syncErrorToast('Zerar dados na nuvem', err));
     }
 
-    showToast('Todos os dados da sua conta foram zerados.', 'info');
+    showToast('Todos os dados deste espaço foram zerados.', 'info');
   };
 
   const handleToggleTheme = () => {
@@ -1203,7 +1444,7 @@ export default function App() {
   };
 
   const handleMigrateLegacyToAccount = async () => {
-    if (!firebaseUser?.uid) return;
+    if (!workspaceTarget || !firebaseUser?.uid) return;
     setIsSyncingCloud(true);
     try {
       const legacyState = await loadAppState();
@@ -1222,23 +1463,97 @@ export default function App() {
       const mergedStores = Array.from(new Set([...stores, ...legacyState.stores]));
 
       await syncLocalWorkspaceToCloud(
-        firebaseUser.uid,
+        workspaceTarget,
         mergedBrands,
         mergedClaims,
-        mergedUsages
+        mergedUsages,
+        userProfile.displayName
       );
-      await updateUserProfileInCloud(firebaseUser.uid, { stores: mergedStores });
+      persistWorkspaceStores(mergedStores);
 
       setBrands(mergedBrands);
       setClaims(mergedClaims);
       setCreditUsages(mergedUsages);
       setStores(mergedStores);
       setHasLegacyLocalData(false);
-      showToast('Dados locais importados e sincronizados na sua conta!', 'success');
+      showToast('Dados locais importados e sincronizados na nuvem!', 'success');
     } catch (err) {
       syncErrorToast('Importar dados locais', err);
     } finally {
       setIsSyncingCloud(false);
+    }
+  };
+
+  const handleCreateTeam = async (teamName: string, migrateCurrent: boolean) => {
+    if (!firebaseUser) return;
+    const createdTeam = await createTeamWorkspace(
+      firebaseUser,
+      userProfile,
+      teamName,
+      migrateCurrent
+        ? {
+            brands,
+            claims,
+            creditUsages,
+            stores,
+          }
+        : undefined
+    );
+    setTeamInfo(createdTeam);
+    setUserProfile((prev) => ({ ...prev, activeTeamId: createdTeam.id }));
+    showToast(
+      `Equipe "${createdTeam.name}" criada! Código de convite: ${createdTeam.inviteCode}`,
+      'success'
+    );
+  };
+
+  const handleJoinTeam = async (inviteCode: string) => {
+    if (!firebaseUser) return;
+    const joined = await joinTeamByInviteCode(firebaseUser, userProfile, inviteCode);
+    setUserProfile((prev) => ({ ...prev, activeTeamId: joined.teamId }));
+    showToast(`Você entrou na equipe "${joined.teamName}"!`, 'success');
+  };
+
+  const handleRegenerateInviteCode = async () => {
+    if (!firebaseUser || !teamInfo) return;
+    const newCode = await regenerateTeamInviteCode(teamInfo, firebaseUser.uid);
+    setTeamInfo((prev) => (prev ? { ...prev, inviteCode: newCode } : prev));
+    showToast(`Novo código gerado: ${newCode}`, 'success');
+  };
+
+  const handleSwitchToPersonal = async () => {
+    if (!firebaseUser) return;
+    const updatedProfile: UserProfileData = { ...userProfile, activeTeamId: '' };
+    await updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' });
+    setUserProfile(updatedProfile);
+    setTeamInfo(null);
+    setTeamMembers([]);
+    setIsSyncingCloud(true);
+    try {
+      await hydratePersonalWorkspace(firebaseUser, updatedProfile);
+      showToast('Alternado para seu espaço pessoal.', 'info');
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const handleRemoveTeamMember = async (memberUid: string) => {
+    if (!firebaseUser || !teamInfo) return;
+    await removeTeamMember(teamInfo.id, memberUid, firebaseUser.uid);
+    if (memberUid === firebaseUser.uid) {
+      const updatedProfile: UserProfileData = { ...userProfile, activeTeamId: '' };
+      setUserProfile(updatedProfile);
+      setTeamInfo(null);
+      setTeamMembers([]);
+      setIsSyncingCloud(true);
+      try {
+        await hydratePersonalWorkspace(firebaseUser, updatedProfile);
+        showToast('Você saiu da equipe compartilhada.', 'info');
+      } finally {
+        setIsSyncingCloud(false);
+      }
+    } else {
+      showToast('Colaborador removido da equipe.', 'info');
     }
   };
 
@@ -1299,6 +1614,7 @@ export default function App() {
           <div className="orb orb-3" />
         </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        <OfflineIndicator />
         <LoginScreen
           theme={theme}
           onToggleTheme={handleToggleTheme}
@@ -1323,6 +1639,7 @@ export default function App() {
       </div>
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <OfflineIndicator />
 
       <Header
         activeTab={activeTab}
@@ -1331,6 +1648,7 @@ export default function App() {
         brandsCount={brands.length}
         theme={theme}
         userProfile={userProfile}
+        activeTeamName={teamInfo?.name || null}
         onToggleTheme={handleToggleTheme}
         onOpenAccountModal={() => setIsAccountModalOpen(true)}
         onOpenBrandModal={() => {
@@ -1493,6 +1811,8 @@ export default function App() {
         onQuickStatusChange={handleQuickStatusChange}
         onQuickPaymentChange={handleQuickPaymentChange}
         onAttachNfd={handleAttachNfdToClaim}
+        onAddPhotos={handleAddPhotosToClaim}
+        onRemovePhoto={handleRemovePhotoFromClaim}
         onAppendTimeline={appendTimelineEntry}
         onOpenLightbox={(src, caption) => setLightboxState({ src, caption })}
         onSendWhatsApp={handleSendWhatsApp}
@@ -1585,9 +1905,16 @@ export default function App() {
         stores={stores}
         hasLegacyLocalData={hasLegacyLocalData}
         isSyncingCloud={isSyncingCloud}
+        teamInfo={teamInfo}
+        teamMembers={teamMembers}
         onClose={() => setIsAccountModalOpen(false)}
         onSaveProfile={handleSaveUserProfile}
         onMigrateLegacyToAccount={handleMigrateLegacyToAccount}
+        onCreateTeam={handleCreateTeam}
+        onJoinTeam={handleJoinTeam}
+        onRegenerateInviteCode={handleRegenerateInviteCode}
+        onRemoveTeamMember={handleRemoveTeamMember}
+        onSwitchToPersonal={handleSwitchToPersonal}
         onSignOut={handleSignOutUser}
       />
 

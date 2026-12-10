@@ -82,6 +82,7 @@ export interface Claim {
   notes: string;
   photos: ClaimPhoto[];
   timeline: TimelineEntry[];
+  updatedByName?: string;
 }
 
 export interface CreditUsage {
@@ -99,6 +100,27 @@ export interface DevProfile {
   devTitle: string;
 }
 
+export interface TeamMember {
+  uid: string;
+  teamId: string;
+  displayName: string;
+  email: string;
+  photoUrl?: string;
+  role: 'owner' | 'member';
+}
+
+export interface TeamInfo {
+  id: string;
+  name: string;
+  ownerId: string;
+  inviteCode: string;
+  stores: string[];
+}
+
+export type WorkspaceTarget =
+  | { kind: 'personal'; uid: string }
+  | { kind: 'team'; teamId: string; uid: string };
+
 export interface UserProfileData {
   uid: string;
   displayName: string;
@@ -108,6 +130,7 @@ export interface UserProfileData {
   roleTitle: string;
   theme: ThemeMode;
   stores: string[];
+  activeTeamId?: string;
 }
 
 export interface AppPersistedState {

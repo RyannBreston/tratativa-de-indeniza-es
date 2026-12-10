@@ -7,16 +7,17 @@ Aplicação web moderna em estilo **Liquid Glass** para controle de tratativas d
 
 ## Principais Funcionalidades
 - **Login Multiusuário (Liquid Glass):** Tela de autenticação dedicada com **Google Login**, cadastro/entrada por **E-mail e Senha**, verificação de e-mail, recuperação de senha e tema Claro/Escuro sincronizado.
-- **Espaço Isolado por Conta:** Cada usuário possui marcas, tratativas, lojas e carteira de créditos isolados via **Firebase Authentication + Cloud Firestore** (`users/{userId}`), com regras de segurança em `firestore.rules`.
-- **Anexos de Alta Capacidade:** Evidências fotográficas e arquivos de NFD (XML/PDF) armazenados localmente por usuário via **IndexedDB**, mantendo a nuvem leve e rápida.
+- **Espaço Pessoal ou Equipe Compartilhada em Tempo Real:** Trabalhe de forma isolada (`users/{userId}`) ou crie uma **Equipe da Loja** (`teams/{teamId}`) com código de convite para vários colaboradores acompanharem e editarem as mesmas tratativas ao vivo.
+- **Sincronização na Nuvem de Fotos, NFDs e Histórico:** Fotos comprimidas, arquivos NFD (XML/imagem/PDF) e a linha do tempo de cobranças ficam salvos no **Cloud Firestore** com fallback e cache local rápido em **IndexedDB**.
+- **PWA Instalável + Câmera Direta no Celular:** Instale no Android, iOS ou computador (com suporte offline via Service Worker) e fotografe avarias diretamente pela câmera traseira no cadastro ou nos detalhes da tratativa.
 - **Painel Interativo & Kanban:** Cards de tratativa com animações suaves, destaque visual para itens em foco/selecionados, barra de resumo para seleção múltipla, alertas de SLA e recorrência de lote.
 - **Gestão Financeira & Documentos:** Carteira de créditos com abatimentos manuais/PIX, etiqueta da caixa, dossiê técnico, recibo CDC, romaneio de coleta, importação de CSV do SETA e backup completo em JSON.
 
 ## Tecnologias
 - **React 19** + **TypeScript**
-- **Vite** + **Tailwind CSS v4**
-- **Firebase Authentication** & **Cloud Firestore**
-- **IndexedDB** (cache local isolado por usuário para fotos e NFDs)
+- **Vite** + **vite-plugin-pwa** + **Tailwind CSS v4**
+- **Firebase Authentication** & **Cloud Firestore** (tempo real e regras por membro)
+- **IndexedDB** (cache local por conta ou equipe para acesso rápido offline)
 
 ## Configuração do Firebase (Autenticação e Segurança)
 1. **Login com Google:** Já funciona por padrão após o provisionamento. Ao publicar no Netlify, adicione o domínio do seu site (ex.: `seu-site.netlify.app`) em **Firebase Console → Authentication → Settings → Authorized domains**.

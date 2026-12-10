@@ -1,6 +1,7 @@
 import React from 'react';
-import { Sun, Moon, Plus, Footprints } from 'lucide-react';
+import { Sun, Moon, Plus, Footprints, Users } from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   activeTab: TabId;
@@ -9,6 +10,7 @@ interface HeaderProps {
   brandsCount: number;
   theme: ThemeMode;
   userProfile: UserProfileData;
+  activeTeamName?: string | null;
   onToggleTheme: () => void;
   onOpenAccountModal: () => void;
   onOpenBrandModal: () => void;
@@ -22,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   brandsCount,
   theme,
   userProfile,
+  activeTeamName,
   onToggleTheme,
   onOpenAccountModal,
   onOpenBrandModal,
@@ -100,6 +103,8 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Actions */}
         <div className="flex items-center gap-2 order-2 lg:order-3 shrink-0">
+          <PWAInstallButton compact />
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -135,7 +140,11 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenAccountModal}
-            title={`Conta: ${userProfile.displayName} (${userProfile.email})`}
+            title={
+              activeTeamName
+                ? `Equipe: ${activeTeamName} · ${userProfile.displayName}`
+                : `Conta: ${userProfile.displayName} (${userProfile.email})`
+            }
             className="apple-btn-secondary pl-1.5 pr-2.5 py-1.5 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             {userProfile.photoUrl ? (
@@ -150,7 +159,12 @@ export const Header: React.FC<HeaderProps> = ({
                 {initials}
               </span>
             )}
-            <span className="hidden md:inline max-w-[96px] truncate">{firstName}</span>
+            <span className="hidden md:inline max-w-[96px] truncate">
+              {activeTeamName ? activeTeamName : firstName}
+            </span>
+            {activeTeamName && (
+              <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            )}
           </button>
         </div>
       </div>

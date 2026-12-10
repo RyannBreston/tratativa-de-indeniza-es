@@ -44,6 +44,11 @@
           "type": "array",
           "description": "List of configured store names for this user workspace."
         },
+        "activeTeamId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -67,6 +72,12 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -121,7 +132,7 @@
     },
     "Claim": {
       "title": "Claim",
-      "description": "Footwear indemnity claim record owned by the authenticated user.",
+      "description": "Footwear indemnity claim record managed in a personal or shared team workspace.",
       "type": "object",
       "properties": {
         "id": {
@@ -135,6 +146,16 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 80
         },
         "protocol": {
           "type": "string",
@@ -242,6 +263,10 @@
         "hasNfdFile": {
           "type": "boolean"
         },
+        "timeline": {
+          "type": "array",
+          "description": "Bounded timeline history (max 30 entries) synced across devices."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -252,6 +277,65 @@
         }
       },
       "required": ["id", "ownerId", "protocol", "originType", "storeName", "brandId", "product", "pairsCount", "unitValue", "value", "date", "status", "reason", "createdAt", "updatedAt"]
+    },
+    "ClaimAttachment": {
+      "title": "ClaimAttachment",
+      "description": "Synced compressed photo evidence or NFD file belonging to a claim.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "claimId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["photo", "nfd"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 780000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "claimId", "kind", "name", "mimeType", "dataUrl", "createdAt", "updatedAt"]
     },
     "CreditUsage": {
       "title": "CreditUsage",
@@ -265,6 +349,12 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -299,24 +389,192 @@
         }
       },
       "required": ["id", "ownerId", "brandId", "amount", "date", "ref", "createdAt", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Shared store/team workspace allowing multiple staff accounts to manage the same indemnity pipeline.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "stores": {
+          "type": "array",
+          "description": "Shared list of stores/branches inside this team workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "ownerId", "inviteCode", "stores", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Membership record granting a user access to a shared store workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "member"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "teamId", "displayName", "email", "role", "joinedAt", "updatedAt"]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Direct invite code lookup mapping a team code to a shared workspace.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "teamId", "teamName", "ownerId", "active", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User private profile, store preferences, and theme settings."
+      "description": "User private profile, store preferences, activeTeamId, and theme settings."
     },
     "/users/{userId}/brands/{brandId}": {
       "schema": { "$ref": "#/entities/Brand" },
-      "description": "Footwear manufacturers managed by the user."
+      "description": "Footwear manufacturers managed in personal workspace."
     },
     "/users/{userId}/claims/{claimId}": {
       "schema": { "$ref": "#/entities/Claim" },
-      "description": "Indemnity claims managed by the user."
+      "description": "Indemnity claims and bounded timeline managed in personal workspace."
+    },
+    "/users/{userId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/ClaimAttachment" },
+      "description": "Compressed photos and NFD attachments synced for personal workspace claims."
     },
     "/users/{userId}/creditUsages/{usageId}": {
       "schema": { "$ref": "#/entities/CreditUsage" },
-      "description": "Manufacturer credit abatements logged by the user."
+      "description": "Manufacturer credit abatements logged in personal workspace."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Shared store/team workspace root document."
+    },
+    "/teams/{teamId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Members authorized to access this shared store workspace."
+    },
+    "/teams/{teamId}/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Footwear manufacturers shared across team members."
+    },
+    "/teams/{teamId}/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/Claim" },
+      "description": "Indemnity claims and timeline shared across team members."
+    },
+    "/teams/{teamId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/ClaimAttachment" },
+      "description": "Compressed photos and NFD attachments synced across team devices."
+    },
+    "/teams/{teamId}/creditUsages/{usageId}": {
+      "schema": { "$ref": "#/entities/CreditUsage" },
+      "description": "Manufacturer credit abatements shared across team members."
+    },
+    "/teamInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Exact-match invite code registry for joining a shared store workspace."
     }
   }
 }

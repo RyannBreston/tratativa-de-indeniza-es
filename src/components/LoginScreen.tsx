@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { GitHubIcon } from './GitHubDevSeal';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { ThemeMode } from '../types/indemnity';
 
 type AuthMode = 'login' | 'register' | 'reset';
@@ -269,25 +270,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          title="Alternar Tema Claro / Escuro"
-          aria-label="Alternar tema"
-          className="apple-btn-secondary px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
-        >
-          {theme === 'dark' ? (
-            <>
-              <Sun className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">Modo Claro</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 text-indigo-600" />
-              <span className="hidden sm:inline">Modo Escuro</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <PWAInstallButton compact />
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title="Alternar Tema Claro / Escuro"
+            aria-label="Alternar tema"
+            className="apple-btn-secondary px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-4 h-4 text-amber-400" />
+                <span className="hidden sm:inline">Modo Claro</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-4 h-4 text-indigo-600" />
+                <span className="hidden sm:inline">Modo Escuro</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Main Split Liquid Glass Experience */}

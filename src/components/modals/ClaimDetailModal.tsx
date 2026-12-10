@@ -10,15 +10,19 @@ import {
   Send,
   AlertTriangle,
   CheckCircle2,
+  Camera,
+  ImagePlus,
 } from 'lucide-react';
 import {
   PAYMENT_METHODS,
   type Brand,
   type Claim,
+  type ClaimPhoto,
   type ClaimStatus,
   type NfdFile,
 } from '../../types/indemnity';
 import {
+  compressImageFile,
   formatCurrency,
   formatDateBR,
   getBrandById,
@@ -39,6 +43,8 @@ interface ClaimDetailModalProps {
   onQuickStatusChange: (claimId: string, status: ClaimStatus) => void;
   onQuickPaymentChange: (claimId: string, paymentMethod: string) => void;
   onAttachNfd: (claimId: string, nfdFile: NfdFile, nfdNumber?: string) => void;
+  onAddPhotos?: (claimId: string, newPhotos: ClaimPhoto[]) => void;
+  onRemovePhoto?: (claimId: string, photoId: string) => void;
   onAppendTimeline: (claimId: string, text: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
   onSendWhatsApp: (claimId: string) => void;
@@ -61,6 +67,8 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   onQuickStatusChange,
   onQuickPaymentChange,
   onAttachNfd,
+  onAddPhotos,
+  onRemovePhoto,
   onAppendTimeline,
   onOpenLightbox,
   onSendWhatsApp,
@@ -205,6 +213,12 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                 </>
               )}{' '}
               · Data: <strong className="tabular-nums">{formatDateBR(claim.date)}</strong>
+              {claim.updatedByName && (
+                <>
+                  {' '}
+                  · Atualizado por: <strong>{claim.updatedByName}</strong>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -450,14 +464,82 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         )}
 
         {/* Photos */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold text-slate-500">
-              Evidências Fotográficas ({photos.length})
-            </h4>
-            <span className="text-[11px] text-slate-400">
-              Clique na foto para ampliar
-            </span>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-500">
+                Evidências Fotográficas ({photos.length})
+              </h4>
+              <span className="text-[11px] text-slate-400">
+                Clique na foto para ampliar · Fotos sincronizadas na nuvem
+              </span>
+            </div>
+            {onAddPhotos && (
+              <div className="flex items-center gap-2">
+                <label className="apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Câmera</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []).filter((f) =>
+                        f.type.startsWith('image/')
+                      );
+                      e.target.value = '';
+                      if (files.length === 0) return;
+                      const processed: ClaimPhoto[] = [];
+                      for (const f of files) {
+                        try {
+                          const dataUrl = await compressImageFile(f, 960, 0.76);
+                          processed.push({
+                            id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            name: f.name,
+                            dataUrl,
+                          });
+                        } catch {
+                          // ignore single broken image
+                        }
+                      }
+                      if (processed.length > 0) onAddPhotos(claim.id, processed);
+                    }}
+                  />
+                </label>
+                <label className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Galeria</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []).filter((f) =>
+                        f.type.startsWith('image/')
+                      );
+                      e.target.value = '';
+                      if (files.length === 0) return;
+                      const processed: ClaimPhoto[] = [];
+                      for (const f of files) {
+                        try {
+                          const dataUrl = await compressImageFile(f, 960, 0.76);
+                          processed.push({
+                            id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            name: f.name,
+                            dataUrl,
+                          });
+                        } catch {
+                          // ignore single broken image
+                        }
+                      }
+                      if (processed.length > 0) onAddPhotos(claim.id, processed);
+                    }}
+                  />
+                </label>
+              </div>
+            )}
           </div>
           {photos.length === 0 ? (
             <p className="text-xs text-slate-400 italic py-4 text-center rounded-2xl bg-white/30 dark:bg-white/5">
@@ -479,7 +561,21 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition flex items-end p-2">
+                  {onRemovePhoto && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemovePhoto(claim.id, p.id);
+                      }}
+                      title="Remover foto"
+                      aria-label="Remover foto"
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow hover:bg-rose-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition flex items-end p-2 pointer-events-none">
                     <span className="text-[11px] text-white font-medium">
                       Ampliar evidência
                     </span>

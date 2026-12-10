@@ -5,27 +5,47 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { Brand, Claim, CreditUsage, ThemeMode, UserProfileData } from '../types/indemnity';
+import { ensureCompactDataUrl } from '../utils/storage';
+import type {
+  Brand,
+  Claim,
+  ClaimPhoto,
+  CreditUsage,
+  NfdFile,
+  TeamInfo,
+  TeamMember,
+  ThemeMode,
+  TimelineEntry,
+  UserProfileData,
+  WorkspaceTarget,
+} from '../types/indemnity';
 
 function sanitizeId(raw: string, fallbackPrefix: string): string {
   const cleaned = (raw || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   return cleaned || `${fallbackPrefix}_${Date.now()}`;
 }
 
-function clampStr(val: string | undefined, maxLen: number): string {
+function clampStr(val: string | null | undefined, maxLen: number): string {
   return (val || '').trim().slice(0, maxLen);
 }
 
-function clampNonEmptyStr(val: string | undefined, maxLen: number, fallback: string): string {
+function clampNonEmptyStr(
+  val: string | null | undefined,
+  maxLen: number,
+  fallback: string
+): string {
   const trimmed = clampStr(val, maxLen);
   return trimmed || fallback.slice(0, maxLen);
 }
@@ -38,12 +58,47 @@ function clampStores(stores: string[]): string[] {
   return valid.length > 0 ? valid : ['Matriz'];
 }
 
-function toBrandPayload(uid: string, brand: Brand, isCreate: boolean) {
+function clampTimeline(timeline: TimelineEntry[] | undefined): TimelineEntry[] {
+  if (!Array.isArray(timeline)) return [];
+  return timeline
+    .filter((t) => t && typeof t.text === 'string')
+    .slice(0, 30)
+    .map((t) => ({
+      at: clampNonEmptyStr(t.at, 40, new Date().toLocaleDateString('pt-BR')),
+      text: clampNonEmptyStr(t.text, 240, 'Atualização registrada'),
+    }));
+}
+
+function generateInviteCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function workspaceRootSegments(target: WorkspaceTarget): ['users' | 'teams', string] {
+  return target.kind === 'team' ? ['teams', sanitizeId(target.teamId, 'team')] : ['users', sanitizeId(target.uid, 'user')];
+}
+
+function workspacePathPrefix(target: WorkspaceTarget): string {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  return `${rootCol}/${rootId}`;
+}
+
+function workspaceFilterConstraint(target: WorkspaceTarget) {
+  return target.kind === 'team'
+    ? where('teamId', '==', sanitizeId(target.teamId, 'team'))
+    : where('ownerId', '==', sanitizeId(target.uid, 'user'));
+}
+
+function toBrandPayload(target: WorkspaceTarget, brand: Brand, isCreate: boolean) {
   const safeId = sanitizeId(brand.id, 'brand');
   const sla = Math.min(365, Math.max(1, Math.round(Number(brand.slaDays) || 15)));
   const payload: Record<string, unknown> = {
     id: safeId,
-    ownerId: uid,
+    ownerId: sanitizeId(target.uid, 'user'),
     name: clampNonEmptyStr(brand.name, 100, 'Fabricante'),
     setaCode: clampStr(brand.setaCode, 40),
     cnpj: clampStr(brand.cnpj, 32),
@@ -55,13 +110,21 @@ function toBrandPayload(uid: string, brand: Brand, isCreate: boolean) {
     website: clampStr(brand.website, 240),
     updatedAt: serverTimestamp(),
   };
+  if (target.kind === 'team') {
+    payload.teamId = sanitizeId(target.teamId, 'team');
+  }
   if (isCreate) {
     payload.createdAt = serverTimestamp();
   }
   return { safeId, payload };
 }
 
-function toClaimPayload(uid: string, claim: Claim, isCreate: boolean) {
+function toClaimPayload(
+  target: WorkspaceTarget,
+  claim: Claim,
+  isCreate: boolean,
+  updatedByName?: string
+) {
   const safeId = sanitizeId(claim.id, 'claim');
   const safeBrandId = sanitizeId(claim.brandId, 'brand');
   const pairsCount = Math.min(10000, Math.max(1, Math.round(Number(claim.pairsCount) || 1)));
@@ -70,7 +133,7 @@ function toClaimPayload(uid: string, claim: Claim, isCreate: boolean) {
 
   const payload: Record<string, unknown> = {
     id: safeId,
-    ownerId: uid,
+    ownerId: sanitizeId(target.uid, 'user'),
     protocol: clampNonEmptyStr(claim.protocol, 40, `IND-${Date.now()}`),
     originType:
       claim.originType === 'Cliente / Garantia' ? 'Cliente / Garantia' : 'Estoque / Loja',
@@ -98,31 +161,176 @@ function toClaimPayload(uid: string, claim: Claim, isCreate: boolean) {
     notes: clampStr(claim.notes, 2000),
     photoCount: Math.min(50, Math.max(0, Array.isArray(claim.photos) ? claim.photos.length : 0)),
     hasNfdFile: Boolean(claim.nfdFile),
+    timeline: clampTimeline(claim.timeline),
     updatedAt: serverTimestamp(),
   };
+
+  const actor = clampStr(updatedByName ?? claim.updatedByName, 80);
+  if (actor) {
+    payload.updatedByName = actor;
+  }
+  if (target.kind === 'team') {
+    payload.teamId = sanitizeId(target.teamId, 'team');
+  }
   if (isCreate) {
     payload.createdAt = serverTimestamp();
   }
   return { safeId, payload };
 }
 
-function toCreditUsagePayload(uid: string, usage: CreditUsage, isCreate: boolean) {
+function toCreditUsagePayload(target: WorkspaceTarget, usage: CreditUsage, isCreate: boolean) {
   const safeId = sanitizeId(usage.id, 'usage');
   const safeBrandId = sanitizeId(usage.brandId, 'brand');
   const amount = Math.min(10000000, Math.max(0.01, Number(usage.amount) || 0.01));
   const payload: Record<string, unknown> = {
     id: safeId,
-    ownerId: uid,
+    ownerId: sanitizeId(target.uid, 'user'),
     brandId: safeBrandId,
     amount,
     date: clampNonEmptyStr(usage.date, 20, new Date().toISOString().slice(0, 10)),
     ref: clampNonEmptyStr(usage.ref, 120, 'Abatimento'),
     updatedAt: serverTimestamp(),
   };
+  if (target.kind === 'team') {
+    payload.teamId = sanitizeId(target.teamId, 'team');
+  }
   if (isCreate) {
     payload.createdAt = serverTimestamp();
   }
   return { safeId, payload };
+}
+
+function mapDocToBrand(id: string, raw: DocumentData): Brand {
+  return {
+    id: String(raw.id || id),
+    name: String(raw.name || ''),
+    setaCode: String(raw.setaCode || ''),
+    cnpj: String(raw.cnpj || ''),
+    segment: String(raw.segment || ''),
+    slaDays: Number(raw.slaDays || 15),
+    channelType: String(raw.channelType || ''),
+    whatsapp: String(raw.whatsapp || ''),
+    email: String(raw.email || ''),
+    website: String(raw.website || ''),
+  };
+}
+
+function mapDocToClaim(id: string, raw: DocumentData): Claim {
+  const rawTimeline = Array.isArray(raw.timeline)
+    ? raw.timeline
+        .filter((item): item is { at?: unknown; text?: unknown } => Boolean(item && typeof item === 'object'))
+        .map((item) => ({
+          at: String(item.at || ''),
+          text: String(item.text || ''),
+        }))
+        .filter((item) => item.text.length > 0)
+    : [];
+
+  return {
+    id: String(raw.id || id),
+    protocol: String(raw.protocol || ''),
+    originType:
+      raw.originType === 'Cliente / Garantia' ? 'Cliente / Garantia' : 'Estoque / Loja',
+    storeName: String(raw.storeName || 'Matriz'),
+    requester: String(raw.requester || ''),
+    customerName: String(raw.customerName || ''),
+    customerPhone: String(raw.customerPhone || ''),
+    saleDate: String(raw.saleDate || ''),
+    brandId: String(raw.brandId || ''),
+    setaCode: String(raw.setaCode || ''),
+    product: String(raw.product || ''),
+    shoeSize: String(raw.shoeSize || ''),
+    pairsCount: Number(raw.pairsCount || 1),
+    unitValue: Number(raw.unitValue || 0),
+    value: Number(raw.value || 0),
+    originNfe: String(raw.originNfe || ''),
+    date: String(raw.date || ''),
+    status: (raw.status as Claim['status']) || 'Em Análise',
+    physicalStatus: String(raw.physicalStatus || 'Aguardando coleta na loja'),
+    trackingCode: String(raw.trackingCode || ''),
+    reason: String(raw.reason || ''),
+    paymentMethod: String(raw.paymentMethod || 'Aguardando definição'),
+    paymentRef: String(raw.paymentRef || ''),
+    nfdNumber: String(raw.nfdNumber || ''),
+    nfdFile: null,
+    notes: String(raw.notes || ''),
+    photos: [],
+    timeline:
+      rawTimeline.length > 0
+        ? rawTimeline
+        : [
+            {
+              at: String(raw.date || new Date().toLocaleDateString('pt-BR')),
+              text: 'Sincronizado na nuvem',
+            },
+          ],
+    updatedByName: typeof raw.updatedByName === 'string' ? raw.updatedByName : undefined,
+  };
+}
+
+function mapDocToCreditUsage(id: string, raw: DocumentData): CreditUsage {
+  return {
+    id: String(raw.id || id),
+    brandId: String(raw.brandId || ''),
+    amount: Number(raw.amount || 0),
+    date: String(raw.date || ''),
+    ref: String(raw.ref || ''),
+  };
+}
+
+export interface AttachmentSyncResult {
+  syncedCount: number;
+  skippedOversizedFiles: string[];
+}
+
+export type HydratedAttachmentsMap = Map<
+  string,
+  { photos: ClaimPhoto[]; nfdFile: NfdFile | null }
+>;
+
+export function buildAttachmentsMap(docs: Array<{ id: string; data: () => DocumentData }>): HydratedAttachmentsMap {
+  const map: HydratedAttachmentsMap = new Map();
+  for (const d of docs) {
+    const raw = d.data();
+    const claimId = String(raw.claimId || '');
+    if (!claimId) continue;
+    const entry = map.get(claimId) || { photos: [], nfdFile: null };
+    if (raw.kind === 'photo') {
+      const originalPhotoId = String(raw.id || d.id).replace(/^att_ph_/, '');
+      entry.photos.push({
+        id: originalPhotoId,
+        name: String(raw.name || 'foto.jpg'),
+        dataUrl: String(raw.dataUrl || ''),
+      });
+    } else if (raw.kind === 'nfd') {
+      entry.nfdFile = {
+        name: String(raw.name || 'NFD'),
+        type: String(raw.mimeType || 'application/octet-stream'),
+        dataUrl: String(raw.dataUrl || ''),
+      };
+    }
+    map.set(claimId, entry);
+  }
+  return map;
+}
+
+export function hydrateClaimsWithAttachments(
+  claims: Claim[],
+  attachmentsMap: HydratedAttachmentsMap,
+  localClaimsFallback?: Map<string, Claim>
+): Claim[] {
+  return claims.map((c) => {
+    const cloudAtt = attachmentsMap.get(c.id);
+    const localMatch = localClaimsFallback?.get(c.id);
+    const photos =
+      cloudAtt && cloudAtt.photos.length > 0
+        ? cloudAtt.photos
+        : localMatch && localMatch.photos.length > 0
+        ? localMatch.photos
+        : c.photos;
+    const nfdFile = cloudAtt?.nfdFile || localMatch?.nfdFile || c.nfdFile;
+    return { ...c, photos, nfdFile };
+  });
 }
 
 export async function loadOrCreateUserProfile(
@@ -151,6 +359,7 @@ export async function loadOrCreateUserProfile(
       roleTitle: String(data.roleTitle || 'Operador de Indenizações'),
       theme: data.theme === 'dark' ? 'dark' : 'light',
       stores: Array.isArray(data.stores) && data.stores.length > 0 ? data.stores.map(String) : ['Matriz'],
+      activeTeamId: typeof data.activeTeamId === 'string' ? data.activeTeamId : '',
     };
   }
 
@@ -171,6 +380,7 @@ export async function loadOrCreateUserProfile(
     roleTitle: clampNonEmptyStr(defaults?.roleTitle, 50, 'Operador de Indenizações'),
     theme: defaults?.theme === 'dark' ? 'dark' : 'light',
     stores: storesList,
+    activeTeamId: '',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -190,12 +400,13 @@ export async function loadOrCreateUserProfile(
     roleTitle: String(newProfile.roleTitle),
     theme: newProfile.theme === 'dark' ? 'dark' : 'light',
     stores: storesList,
+    activeTeamId: '',
   };
 }
 
 export async function updateUserProfileInCloud(
   uid: string,
-  patch: Partial<Pick<UserProfileData, 'displayName' | 'storeName' | 'roleTitle' | 'theme' | 'stores'>>
+  patch: Partial<Pick<UserProfileData, 'displayName' | 'storeName' | 'roleTitle' | 'theme' | 'stores' | 'activeTeamId'>>
 ): Promise<void> {
   const safeUid = sanitizeId(uid, 'user');
   const path = `users/${safeUid}`;
@@ -217,6 +428,9 @@ export async function updateUserProfileInCloud(
   if (patch.stores !== undefined) {
     updateFields.stores = clampStores(patch.stores);
   }
+  if (patch.activeTeamId !== undefined) {
+    updateFields.activeTeamId = patch.activeTeamId ? sanitizeId(patch.activeTeamId, 'team') : '';
+  }
 
   try {
     await updateDoc(doc(db, 'users', safeUid), updateFields);
@@ -225,184 +439,12 @@ export async function updateUserProfileInCloud(
   }
 }
 
-export async function loadUserWorkspaceFromCloud(uid: string): Promise<{
-  brands: Brand[];
-  claims: Claim[];
-  creditUsages: CreditUsage[];
-}> {
-  const safeUid = sanitizeId(uid, 'user');
-
-  let brandDocs;
-  const brandsPath = `users/${safeUid}/brands`;
+export async function updateTeamStoresInCloud(teamId: string, stores: string[]): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const path = `teams/${safeTeamId}`;
   try {
-    brandDocs = await getDocs(
-      query(collection(db, 'users', safeUid, 'brands'), where('ownerId', '==', safeUid), limit(200))
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, brandsPath);
-  }
-
-  let claimDocs;
-  const claimsPath = `users/${safeUid}/claims`;
-  try {
-    claimDocs = await getDocs(
-      query(collection(db, 'users', safeUid, 'claims'), where('ownerId', '==', safeUid), limit(300))
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, claimsPath);
-  }
-
-  let usageDocs;
-  const usagesPath = `users/${safeUid}/creditUsages`;
-  try {
-    usageDocs = await getDocs(
-      query(
-        collection(db, 'users', safeUid, 'creditUsages'),
-        where('ownerId', '==', safeUid),
-        limit(300)
-      )
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, usagesPath);
-  }
-
-  const brands: Brand[] = brandDocs.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: String(raw.id || d.id),
-      name: String(raw.name || ''),
-      setaCode: String(raw.setaCode || ''),
-      cnpj: String(raw.cnpj || ''),
-      segment: String(raw.segment || ''),
-      slaDays: Number(raw.slaDays || 15),
-      channelType: String(raw.channelType || ''),
-      whatsapp: String(raw.whatsapp || ''),
-      email: String(raw.email || ''),
-      website: String(raw.website || ''),
-    };
-  });
-
-  const claims: Claim[] = claimDocs.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: String(raw.id || d.id),
-      protocol: String(raw.protocol || ''),
-      originType:
-        raw.originType === 'Cliente / Garantia' ? 'Cliente / Garantia' : 'Estoque / Loja',
-      storeName: String(raw.storeName || 'Matriz'),
-      requester: String(raw.requester || ''),
-      customerName: String(raw.customerName || ''),
-      customerPhone: String(raw.customerPhone || ''),
-      saleDate: String(raw.saleDate || ''),
-      brandId: String(raw.brandId || ''),
-      setaCode: String(raw.setaCode || ''),
-      product: String(raw.product || ''),
-      shoeSize: String(raw.shoeSize || ''),
-      pairsCount: Number(raw.pairsCount || 1),
-      unitValue: Number(raw.unitValue || 0),
-      value: Number(raw.value || 0),
-      originNfe: String(raw.originNfe || ''),
-      date: String(raw.date || ''),
-      status: (raw.status as Claim['status']) || 'Em Análise',
-      physicalStatus: String(raw.physicalStatus || 'Aguardando coleta na loja'),
-      trackingCode: String(raw.trackingCode || ''),
-      reason: String(raw.reason || ''),
-      paymentMethod: String(raw.paymentMethod || 'Aguardando definição'),
-      paymentRef: String(raw.paymentRef || ''),
-      nfdNumber: String(raw.nfdNumber || ''),
-      nfdFile: null,
-      notes: String(raw.notes || ''),
-      photos: [],
-      timeline: [
-        {
-          at: String(raw.date || new Date().toLocaleDateString('pt-BR')),
-          text: 'Sincronizado na conta do usuário',
-        },
-      ],
-    };
-  });
-
-  const creditUsages: CreditUsage[] = usageDocs.docs.map((d) => {
-    const raw = d.data();
-    return {
-      id: String(raw.id || d.id),
-      brandId: String(raw.brandId || ''),
-      amount: Number(raw.amount || 0),
-      date: String(raw.date || ''),
-      ref: String(raw.ref || ''),
-    };
-  });
-
-  return { brands, claims, creditUsages };
-}
-
-export async function saveBrandToCloud(
-  uid: string,
-  brand: Brand,
-  isExisting: boolean
-): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const { safeId, payload } = toBrandPayload(safeUid, brand, !isExisting);
-  const path = `users/${safeUid}/brands/${safeId}`;
-  try {
-    if (isExisting) {
-      const updatePayload = { ...payload };
-      delete updatePayload.id;
-      delete updatePayload.ownerId;
-      await updateDoc(doc(db, 'users', safeUid, 'brands', safeId), updatePayload);
-    } else {
-      await setDoc(doc(db, 'users', safeUid, 'brands', safeId), payload);
-    }
-  } catch (error) {
-    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
-}
-
-export async function deleteBrandFromCloud(uid: string, brandId: string): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const safeId = sanitizeId(brandId, 'brand');
-  const path = `users/${safeUid}/brands/${safeId}`;
-  try {
-    await deleteDoc(doc(db, 'users', safeUid, 'brands', safeId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function saveClaimToCloud(
-  uid: string,
-  claim: Claim,
-  isExisting: boolean
-): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const { safeId, payload } = toClaimPayload(safeUid, claim, !isExisting);
-  const path = `users/${safeUid}/claims/${safeId}`;
-  try {
-    if (isExisting) {
-      const updatePayload = { ...payload };
-      delete updatePayload.id;
-      delete updatePayload.ownerId;
-      delete updatePayload.protocol;
-      await updateDoc(doc(db, 'users', safeUid, 'claims', safeId), updatePayload);
-    } else {
-      await setDoc(doc(db, 'users', safeUid, 'claims', safeId), payload);
-    }
-  } catch (error) {
-    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
-}
-
-export async function updateClaimStatusInCloud(
-  uid: string,
-  claimId: string,
-  status: Claim['status']
-): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const safeId = sanitizeId(claimId, 'claim');
-  const path = `users/${safeUid}/claims/${safeId}`;
-  try {
-    await updateDoc(doc(db, 'users', safeUid, 'claims', safeId), {
-      status,
+    await updateDoc(doc(db, 'teams', safeTeamId), {
+      stores: clampStores(stores),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -410,57 +452,446 @@ export async function updateClaimStatusInCloud(
   }
 }
 
-export async function deleteClaimFromCloud(uid: string, claimId: string): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const safeId = sanitizeId(claimId, 'claim');
-  const path = `users/${safeUid}/claims/${safeId}`;
+export async function loadWorkspaceFromCloud(target: WorkspaceTarget): Promise<{
+  brands: Brand[];
+  claims: Claim[];
+  creditUsages: CreditUsage[];
+  attachmentsMap: HydratedAttachmentsMap;
+}> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const filter = workspaceFilterConstraint(target);
+  const prefix = workspacePathPrefix(target);
+
+  let brandDocs;
   try {
-    await deleteDoc(doc(db, 'users', safeUid, 'claims', safeId));
+    brandDocs = await getDocs(query(collection(db, rootCol, rootId, 'brands'), filter, limit(200)));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.LIST, `${prefix}/brands`);
   }
+
+  let claimDocs;
+  try {
+    claimDocs = await getDocs(query(collection(db, rootCol, rootId, 'claims'), filter, limit(300)));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `${prefix}/claims`);
+  }
+
+  let usageDocs;
+  try {
+    usageDocs = await getDocs(
+      query(collection(db, rootCol, rootId, 'creditUsages'), filter, limit(300))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `${prefix}/creditUsages`);
+  }
+
+  let attachmentDocs;
+  try {
+    attachmentDocs = await getDocs(
+      query(collection(db, rootCol, rootId, 'attachments'), filter, limit(400))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `${prefix}/attachments`);
+  }
+
+  const brands = brandDocs.docs.map((d) => mapDocToBrand(d.id, d.data()));
+  const rawClaims = claimDocs.docs.map((d) => mapDocToClaim(d.id, d.data()));
+  const attachmentsMap = buildAttachmentsMap(attachmentDocs.docs);
+  const claims = hydrateClaimsWithAttachments(rawClaims, attachmentsMap);
+  const creditUsages = usageDocs.docs.map((d) => mapDocToCreditUsage(d.id, d.data()));
+
+  return { brands, claims, creditUsages, attachmentsMap };
 }
 
-export async function saveCreditUsageToCloud(
-  uid: string,
-  usage: CreditUsage,
+export function subscribeTeamWorkspace(
+  teamId: string,
+  callbacks: {
+    onBrands: (brands: Brand[]) => void;
+    onClaims: (claims: Claim[], attachmentsMap: HydratedAttachmentsMap) => void;
+    onCreditUsages: (usages: CreditUsage[]) => void;
+    onTeamInfo: (team: TeamInfo | null) => void;
+    onMembers: (members: TeamMember[]) => void;
+    onError: (err: unknown) => void;
+  }
+): Unsubscribe {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const filter = where('teamId', '==', safeTeamId);
+
+  let latestRawClaims: Claim[] = [];
+  let latestAttachments: HydratedAttachmentsMap = new Map();
+  let hasClaimsSnap = false;
+
+  const emitClaims = () => {
+    if (!hasClaimsSnap) return;
+    callbacks.onClaims(hydrateClaimsWithAttachments(latestRawClaims, latestAttachments), latestAttachments);
+  };
+
+  const unsubTeam = onSnapshot(
+    doc(db, 'teams', safeTeamId),
+    (snap) => {
+      if (!snap.exists()) {
+        callbacks.onTeamInfo(null);
+        return;
+      }
+      const d = snap.data();
+      callbacks.onTeamInfo({
+        id: String(d.id || snap.id),
+        name: String(d.name || 'Equipe da Loja'),
+        ownerId: String(d.ownerId || ''),
+        inviteCode: String(d.inviteCode || ''),
+        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Matriz'],
+      });
+    },
+    callbacks.onError
+  );
+
+  const unsubMembers = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'members'), filter, limit(50)),
+    (snap) => {
+      const members: TeamMember[] = snap.docs.map((d) => {
+        const raw = d.data();
+        return {
+          uid: String(raw.uid || d.id),
+          teamId: String(raw.teamId || safeTeamId),
+          displayName: String(raw.displayName || 'Membro'),
+          email: String(raw.email || ''),
+          photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
+          role: raw.role === 'owner' ? 'owner' : 'member',
+        };
+      });
+      callbacks.onMembers(members);
+    },
+    callbacks.onError
+  );
+
+  const unsubBrands = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'brands'), filter, limit(200)),
+    (snap) => {
+      callbacks.onBrands(snap.docs.map((d) => mapDocToBrand(d.id, d.data())));
+    },
+    callbacks.onError
+  );
+
+  const unsubClaims = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'claims'), filter, limit(300)),
+    (snap) => {
+      latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
+      hasClaimsSnap = true;
+      emitClaims();
+    },
+    callbacks.onError
+  );
+
+  const unsubAttachments = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'attachments'), filter, limit(400)),
+    (snap) => {
+      latestAttachments = buildAttachmentsMap(snap.docs);
+      emitClaims();
+    },
+    callbacks.onError
+  );
+
+  const unsubUsages = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'creditUsages'), filter, limit(300)),
+    (snap) => {
+      callbacks.onCreditUsages(snap.docs.map((d) => mapDocToCreditUsage(d.id, d.data())));
+    },
+    callbacks.onError
+  );
+
+  return () => {
+    unsubTeam();
+    unsubMembers();
+    unsubBrands();
+    unsubClaims();
+    unsubAttachments();
+    unsubUsages();
+  };
+}
+
+export async function saveBrandToCloud(
+  target: WorkspaceTarget,
+  brand: Brand,
   isExisting: boolean
 ): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const { safeId, payload } = toCreditUsagePayload(safeUid, usage, !isExisting);
-  const path = `users/${safeUid}/creditUsages/${safeId}`;
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const { safeId, payload } = toBrandPayload(target, brand, !isExisting);
+  const path = `${rootCol}/${rootId}/brands/${safeId}`;
   try {
     if (isExisting) {
       const updatePayload = { ...payload };
       delete updatePayload.id;
       delete updatePayload.ownerId;
-      await updateDoc(doc(db, 'users', safeUid, 'creditUsages', safeId), updatePayload);
+      delete updatePayload.teamId;
+      await updateDoc(doc(db, rootCol, rootId, 'brands', safeId), updatePayload);
     } else {
-      await setDoc(doc(db, 'users', safeUid, 'creditUsages', safeId), payload);
+      await setDoc(doc(db, rootCol, rootId, 'brands', safeId), payload);
     }
   } catch (error) {
     handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteCreditUsageFromCloud(uid: string, usageId: string): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
-  const safeId = sanitizeId(usageId, 'usage');
-  const path = `users/${safeUid}/creditUsages/${safeId}`;
+export async function deleteBrandFromCloud(
+  target: WorkspaceTarget,
+  brandId: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(brandId, 'brand');
+  const path = `${rootCol}/${rootId}/brands/${safeId}`;
   try {
-    await deleteDoc(doc(db, 'users', safeUid, 'creditUsages', safeId));
+    await deleteDoc(doc(db, rootCol, rootId, 'brands', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncClaimAttachmentsToCloud(
+  target: WorkspaceTarget,
+  claim: Claim
+): Promise<AttachmentSyncResult> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeClaimId = sanitizeId(claim.id, 'claim');
+  const safeOwnerId = sanitizeId(target.uid, 'user');
+  const prefix = `${rootCol}/${rootId}/attachments`;
+  const filter = workspaceFilterConstraint(target);
+
+  // Query existing attachments for this claim so removed items are deleted
+  let existingAttIds = new Set<string>();
+  try {
+    const existingSnap = await getDocs(
+      query(
+        collection(db, rootCol, rootId, 'attachments'),
+        filter,
+        where('claimId', '==', safeClaimId),
+        limit(60)
+      )
+    );
+    existingAttIds = new Set(existingSnap.docs.map((d) => d.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, prefix);
+  }
+
+  const desiredAttPayloads: Array<{ attId: string; payload: Record<string, unknown> }> = [];
+  const skippedOversizedFiles: string[] = [];
+
+  for (const photo of claim.photos || []) {
+    const attId = sanitizeId(`att_ph_${photo.id}`, 'att_ph');
+    const compactUrl = await ensureCompactDataUrl(photo.dataUrl, 700000);
+    if (!compactUrl) {
+      skippedOversizedFiles.push(photo.name || 'Foto');
+      continue;
+    }
+    const mimeMatch = compactUrl.match(/^data:([^;]+);/);
+    const payload: Record<string, unknown> = {
+      id: attId,
+      ownerId: safeOwnerId,
+      claimId: safeClaimId,
+      kind: 'photo',
+      name: clampNonEmptyStr(photo.name, 160, 'evidencia.jpg'),
+      mimeType: clampNonEmptyStr(mimeMatch?.[1], 120, 'image/jpeg'),
+      dataUrl: compactUrl,
+      updatedAt: serverTimestamp(),
+    };
+    if (target.kind === 'team') {
+      payload.teamId = sanitizeId(target.teamId, 'team');
+    }
+    desiredAttPayloads.push({ attId, payload });
+  }
+
+  if (claim.nfdFile && claim.nfdFile.dataUrl) {
+    const attId = sanitizeId(`att_nfd_${safeClaimId}`, 'att_nfd');
+    const compactNfd = await ensureCompactDataUrl(claim.nfdFile.dataUrl, 720000);
+    if (!compactNfd) {
+      skippedOversizedFiles.push(claim.nfdFile.name || 'NFD');
+    } else {
+      const payload: Record<string, unknown> = {
+        id: attId,
+        ownerId: safeOwnerId,
+        claimId: safeClaimId,
+        kind: 'nfd',
+        name: clampNonEmptyStr(claim.nfdFile.name, 160, 'NFD'),
+        mimeType: clampNonEmptyStr(claim.nfdFile.type, 120, 'application/octet-stream'),
+        dataUrl: compactNfd,
+        updatedAt: serverTimestamp(),
+      };
+      if (target.kind === 'team') {
+        payload.teamId = sanitizeId(target.teamId, 'team');
+      }
+      desiredAttPayloads.push({ attId, payload });
+    }
+  }
+
+  const desiredIdSet = new Set(desiredAttPayloads.map((item) => item.attId));
+  const idsToDelete = Array.from(existingAttIds).filter((id) => !desiredIdSet.has(id));
+
+  let syncedCount = 0;
+  for (const { attId, payload } of desiredAttPayloads) {
+    const ref = doc(db, rootCol, rootId, 'attachments', attId);
+    const isExistingAtt = existingAttIds.has(attId);
+    try {
+      if (isExistingAtt) {
+        await updateDoc(ref, {
+          name: payload.name,
+          mimeType: payload.mimeType,
+          dataUrl: payload.dataUrl,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      }
+      syncedCount += 1;
+    } catch (error) {
+      handleFirestoreError(error, isExistingAtt ? OperationType.UPDATE : OperationType.CREATE, `${prefix}/${attId}`);
+    }
+  }
+
+  for (const oldId of idsToDelete) {
+    try {
+      await deleteDoc(doc(db, rootCol, rootId, 'attachments', oldId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `${prefix}/${oldId}`);
+    }
+  }
+
+  return { syncedCount, skippedOversizedFiles };
+}
+
+export async function saveClaimToCloud(
+  target: WorkspaceTarget,
+  claim: Claim,
+  isExisting: boolean,
+  updatedByName?: string
+): Promise<AttachmentSyncResult> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const { safeId, payload } = toClaimPayload(target, claim, !isExisting, updatedByName);
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  try {
+    if (isExisting) {
+      const updatePayload = { ...payload };
+      delete updatePayload.id;
+      delete updatePayload.ownerId;
+      delete updatePayload.teamId;
+      delete updatePayload.protocol;
+      await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), updatePayload);
+    } else {
+      await setDoc(doc(db, rootCol, rootId, 'claims', safeId), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+
+  return syncClaimAttachmentsToCloud(target, claim);
+}
+
+export async function updateClaimStatusInCloud(
+  target: WorkspaceTarget,
+  claimId: string,
+  status: Claim['status'],
+  timeline?: TimelineEntry[],
+  updatedByName?: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (timeline) {
+    patch.timeline = clampTimeline(timeline);
+  }
+  if (updatedByName) {
+    patch.updatedByName = clampStr(updatedByName, 80);
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteClaimFromCloud(
+  target: WorkspaceTarget,
+  claimId: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const filter = workspaceFilterConstraint(target);
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+
+  try {
+    const attSnap = await getDocs(
+      query(
+        collection(db, rootCol, rootId, 'attachments'),
+        filter,
+        where('claimId', '==', safeId),
+        limit(60)
+      )
+    );
+    for (const attDoc of attSnap.docs) {
+      await deleteDoc(doc(db, rootCol, rootId, 'attachments', attDoc.id));
+    }
+  } catch {
+    // Continue removing parent claim even if attachment cleanup had none
+  }
+
+  try {
+    await deleteDoc(doc(db, rootCol, rootId, 'claims', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveCreditUsageToCloud(
+  target: WorkspaceTarget,
+  usage: CreditUsage,
+  isExisting: boolean
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const { safeId, payload } = toCreditUsagePayload(target, usage, !isExisting);
+  const path = `${rootCol}/${rootId}/creditUsages/${safeId}`;
+  try {
+    if (isExisting) {
+      const updatePayload = { ...payload };
+      delete updatePayload.id;
+      delete updatePayload.ownerId;
+      delete updatePayload.teamId;
+      await updateDoc(doc(db, rootCol, rootId, 'creditUsages', safeId), updatePayload);
+    } else {
+      await setDoc(doc(db, rootCol, rootId, 'creditUsages', safeId), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCreditUsageFromCloud(
+  target: WorkspaceTarget,
+  usageId: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(usageId, 'usage');
+  const path = `${rootCol}/${rootId}/creditUsages/${safeId}`;
+  try {
+    await deleteDoc(doc(db, rootCol, rootId, 'creditUsages', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
 export async function syncLocalWorkspaceToCloud(
-  uid: string,
+  target: WorkspaceTarget,
   brands: Brand[],
   claims: Claim[],
-  creditUsages: CreditUsage[]
+  creditUsages: CreditUsage[],
+  updatedByName?: string
 ): Promise<void> {
-  const safeUid = sanitizeId(uid, 'user');
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const prefix = workspacePathPrefix(target);
 
   // Batch brands first so claim/usage exists(brandId) checks succeed
   const brandChunks: Brand[][] = [];
@@ -470,13 +901,13 @@ export async function syncLocalWorkspaceToCloud(
   for (const chunk of brandChunks) {
     const batch = writeBatch(db);
     chunk.forEach((b) => {
-      const { safeId, payload } = toBrandPayload(safeUid, b, true);
-      batch.set(doc(db, 'users', safeUid, 'brands', safeId), payload);
+      const { safeId, payload } = toBrandPayload(target, b, true);
+      batch.set(doc(db, rootCol, rootId, 'brands', safeId), payload);
     });
     try {
       await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/brands`);
+      handleFirestoreError(error, OperationType.WRITE, `${prefix}/brands`);
     }
   }
 
@@ -489,13 +920,19 @@ export async function syncLocalWorkspaceToCloud(
   for (const chunk of claimChunks) {
     const batch = writeBatch(db);
     chunk.forEach((c) => {
-      const { safeId, payload } = toClaimPayload(safeUid, c, true);
-      batch.set(doc(db, 'users', safeUid, 'claims', safeId), payload);
+      const { safeId, payload } = toClaimPayload(target, c, true, updatedByName);
+      batch.set(doc(db, rootCol, rootId, 'claims', safeId), payload);
     });
     try {
       await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/claims`);
+      handleFirestoreError(error, OperationType.WRITE, `${prefix}/claims`);
+    }
+  }
+
+  for (const c of validClaims) {
+    if ((c.photos && c.photos.length > 0) || c.nfdFile) {
+      await syncClaimAttachmentsToCloud(target, c);
     }
   }
 
@@ -507,13 +944,251 @@ export async function syncLocalWorkspaceToCloud(
   for (const chunk of usageChunks) {
     const batch = writeBatch(db);
     chunk.forEach((u) => {
-      const { safeId, payload } = toCreditUsagePayload(safeUid, u, true);
-      batch.set(doc(db, 'users', safeUid, 'creditUsages', safeId), payload);
+      const { safeId, payload } = toCreditUsagePayload(target, u, true);
+      batch.set(doc(db, rootCol, rootId, 'creditUsages', safeId), payload);
     });
     try {
       await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/creditUsages`);
+      handleFirestoreError(error, OperationType.WRITE, `${prefix}/creditUsages`);
     }
+  }
+}
+
+// ==================== TEAM WORKSPACE MANAGEMENT ====================
+
+export async function createTeamWorkspace(
+  user: User,
+  profile: UserProfileData,
+  teamName: string,
+  migrateCurrent?: {
+    brands: Brand[];
+    claims: Claim[];
+    creditUsages: CreditUsage[];
+    stores: string[];
+  }
+): Promise<TeamInfo> {
+  const safeUid = sanitizeId(user.uid, 'user');
+  const teamId = `team_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const cleanName = clampNonEmptyStr(teamName, 80, 'Equipe da Loja');
+  const inviteCode = generateInviteCode();
+  const teamStores = clampStores(migrateCurrent?.stores || profile.stores || ['Matriz']);
+
+  // 1. Create team root document first so subsequent member/invite rules can verify ownership via get()
+  try {
+    await setDoc(doc(db, 'teams', teamId), {
+      id: teamId,
+      name: cleanName,
+      ownerId: safeUid,
+      inviteCode,
+      stores: teamStores,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `teams/${teamId}`);
+  }
+
+  // 2. Add creator as owner member
+  try {
+    await setDoc(doc(db, 'teams', teamId, 'members', safeUid), {
+      uid: safeUid,
+      teamId,
+      displayName: clampNonEmptyStr(profile.displayName || user.displayName, 80, 'Administrador'),
+      email: clampNonEmptyStr(profile.email || user.email, 160, `${safeUid}@local.user`),
+      photoUrl: clampStr(profile.photoUrl || user.photoURL || '', 500),
+      role: 'owner',
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `teams/${teamId}/members/${safeUid}`);
+  }
+
+  // 3. Create active invite code lookup
+  try {
+    await setDoc(doc(db, 'teamInvites', inviteCode), {
+      code: inviteCode,
+      teamId,
+      teamName: cleanName,
+      ownerId: safeUid,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `teamInvites/${inviteCode}`);
+  }
+
+  // 4. Migrate current workspace data if requested
+  if (
+    migrateCurrent &&
+    (migrateCurrent.brands.length > 0 || migrateCurrent.claims.length > 0)
+  ) {
+    await syncLocalWorkspaceToCloud(
+      { kind: 'team', teamId, uid: safeUid },
+      migrateCurrent.brands,
+      migrateCurrent.claims,
+      migrateCurrent.creditUsages,
+      profile.displayName
+    );
+  }
+
+  // 5. Switch user's activeTeamId
+  await updateUserProfileInCloud(safeUid, { activeTeamId: teamId });
+
+  return {
+    id: teamId,
+    name: cleanName,
+    ownerId: safeUid,
+    inviteCode,
+    stores: teamStores,
+  };
+}
+
+export async function joinTeamByInviteCode(
+  user: User,
+  profile: UserProfileData,
+  rawCode: string
+): Promise<{ teamId: string; teamName: string }> {
+  const safeUid = sanitizeId(user.uid, 'user');
+  const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length < 6 || code.length > 24) {
+    throw new Error('Código de convite inválido. Verifique as letras e números.');
+  }
+
+  const inviteSnap = await getDoc(doc(db, 'teamInvites', code));
+  if (!inviteSnap.exists()) {
+    throw new Error('Código de convite não encontrado. Peça um código atualizado ao administrador da loja.');
+  }
+
+  const inviteData = inviteSnap.data();
+  if (!inviteData.active || !inviteData.teamId) {
+    throw new Error('Este código de convite foi desativado.');
+  }
+
+  const teamId = sanitizeId(String(inviteData.teamId), 'team');
+  const teamName = String(inviteData.teamName || 'Equipe da Loja');
+
+  // Check if already a member
+  const memberRef = doc(db, 'teams', teamId, 'members', safeUid);
+  const existingMember = await getDoc(memberRef);
+  if (!existingMember.exists()) {
+    try {
+      await setDoc(memberRef, {
+        uid: safeUid,
+        teamId,
+        displayName: clampNonEmptyStr(profile.displayName || user.displayName, 80, 'Colaborador'),
+        email: clampNonEmptyStr(profile.email || user.email, 160, `${safeUid}@local.user`),
+        photoUrl: clampStr(profile.photoUrl || user.photoURL || '', 500),
+        role: 'member',
+        inviteCode: code,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `teams/${teamId}/members/${safeUid}`);
+    }
+  }
+
+  await updateUserProfileInCloud(safeUid, { activeTeamId: teamId });
+  return { teamId, teamName };
+}
+
+export async function loadTeamInfoAndMembers(teamId: string): Promise<{
+  team: TeamInfo | null;
+  members: TeamMember[];
+}> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  try {
+    const teamSnap = await getDoc(doc(db, 'teams', safeTeamId));
+    if (!teamSnap.exists()) {
+      return { team: null, members: [] };
+    }
+    const d = teamSnap.data();
+    const membersSnap = await getDocs(
+      query(
+        collection(db, 'teams', safeTeamId, 'members'),
+        where('teamId', '==', safeTeamId),
+        limit(50)
+      )
+    );
+    return {
+      team: {
+        id: String(d.id || teamSnap.id),
+        name: String(d.name || 'Equipe da Loja'),
+        ownerId: String(d.ownerId || ''),
+        inviteCode: String(d.inviteCode || ''),
+        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Matriz'],
+      },
+      members: membersSnap.docs.map((m) => {
+        const raw = m.data();
+        return {
+          uid: String(raw.uid || m.id),
+          teamId: String(raw.teamId || safeTeamId),
+          displayName: String(raw.displayName || 'Membro'),
+          email: String(raw.email || ''),
+          photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
+          role: raw.role === 'owner' ? 'owner' : 'member',
+        };
+      }),
+    };
+  } catch {
+    return { team: null, members: [] };
+  }
+}
+
+export async function regenerateTeamInviteCode(
+  team: TeamInfo,
+  ownerUid: string
+): Promise<string> {
+  const safeTeamId = sanitizeId(team.id, 'team');
+  const safeOwner = sanitizeId(ownerUid, 'user');
+  const newCode = generateInviteCode();
+
+  if (team.inviteCode) {
+    try {
+      await deleteDoc(doc(db, 'teamInvites', team.inviteCode));
+    } catch {
+      // Ignore missing old invite
+    }
+  }
+
+  try {
+    await setDoc(doc(db, 'teamInvites', newCode), {
+      code: newCode,
+      teamId: safeTeamId,
+      teamName: clampNonEmptyStr(team.name, 80, 'Equipe da Loja'),
+      ownerId: safeOwner,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'teams', safeTeamId), {
+      inviteCode: newCode,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `teams/${safeTeamId}`);
+  }
+
+  return newCode;
+}
+
+export async function removeTeamMember(
+  teamId: string,
+  memberUid: string,
+  currentUid: string
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeMember = sanitizeId(memberUid, 'user');
+  try {
+    await deleteDoc(doc(db, 'teams', safeTeamId, 'members', safeMember));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `teams/${safeTeamId}/members/${safeMember}`);
+  }
+
+  if (safeMember === sanitizeId(currentUid, 'user')) {
+    await updateUserProfileInCloud(currentUid, { activeTeamId: '' });
   }
 }

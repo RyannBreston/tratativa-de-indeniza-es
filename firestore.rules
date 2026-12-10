@@ -20,6 +20,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^[A-Z0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -39,13 +43,48 @@ service cloud.firestore {
       );
     }
 
+    function isTeamMember(teamId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+
+    function isTeamOwner(teamId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+    }
+
     // Validation Blueprints
+    function isValidTimelineList(listVal) {
+      return listVal is list &&
+        listVal.size() <= 30 &&
+        (
+          listVal.size() == 0 ||
+          (
+            listVal[0] is map &&
+            listVal[0].keys().hasAll(['at', 'text']) &&
+            listVal[0].keys().hasOnly(['at', 'text']) &&
+            listVal[0].at is string && listVal[0].at.size() <= 40 &&
+            listVal[0].text is string && listVal[0].text.size() <= 240
+          )
+        );
+    }
+
+    function isValidStoresList(listVal) {
+      return listVal is list &&
+        listVal.size() >= 1 &&
+        listVal.size() <= 30 &&
+        listVal[0] is string &&
+        listVal[0].size() >= 1 &&
+        listVal[0].size() <= 80;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll([
           'uid', 'displayName', 'email', 'storeName', 'theme', 'stores', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'displayName', 'email', 'photoUrl', 'storeName', 'roleTitle', 'theme', 'stores', 'createdAt', 'updatedAt'
+          'uid', 'displayName', 'email', 'photoUrl', 'storeName', 'roleTitle', 'theme', 'stores', 'activeTeamId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.uid == request.auth.uid &&
@@ -55,21 +94,21 @@ service cloud.firestore {
         data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80 &&
         (!('roleTitle' in data) || (data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 50)) &&
         data.theme is string && (data.theme == 'light' || data.theme == 'dark') &&
-        data.stores is list && data.stores.size() >= 1 && data.stores.size() <= 30 &&
-        data.stores[0] is string && data.stores[0].size() >= 1 && data.stores[0].size() <= 80 &&
+        isValidStoresList(data.stores) &&
+        (!('activeTeamId' in data) || (data.activeTeamId is string && (data.activeTeamId == '' || isValidId(data.activeTeamId)))) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    function isValidBrand(data) {
+    function isValidBrand(data, isTeamScope) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'slaDays', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
+          'id', 'ownerId', 'teamId', 'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
           'channelType', 'whatsapp', 'email', 'website', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         (!('setaCode' in data) || (data.setaCode is string && data.setaCode.size() <= 40)) &&
         (!('cnpj' in data) || (data.cnpj is string && data.cnpj.size() <= 32)) &&
@@ -93,23 +132,24 @@ service cloud.firestore {
       );
     }
 
-    function isValidClaim(data) {
+    function isValidClaim(data, isTeamScope) {
       return data.keys().hasAll([
           'id', 'ownerId', 'protocol', 'originType', 'storeName', 'brandId',
           'product', 'pairsCount', 'unitValue', 'value', 'date', 'status', 'reason',
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'protocol', 'originType', 'storeName', 'requester',
+          'id', 'ownerId', 'teamId', 'updatedByName', 'protocol', 'originType', 'storeName', 'requester',
           'customerName', 'customerPhone', 'saleDate', 'brandId', 'setaCode',
           'product', 'shoeSize', 'pairsCount', 'unitValue', 'value', 'originNfe',
           'date', 'status', 'physicalStatus', 'trackingCode', 'reason',
           'paymentMethod', 'paymentRef', 'nfdNumber', 'notes',
-          'photoCount', 'hasNfdFile', 'createdAt', 'updatedAt'
+          'photoCount', 'hasNfdFile', 'timeline', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 80)) &&
         data.protocol is string && data.protocol.size() >= 1 && data.protocol.size() <= 40 &&
         data.originType is string && (data.originType == 'Estoque / Loja' || data.originType == 'Cliente / Garantia') &&
         data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80 &&
@@ -136,16 +176,36 @@ service cloud.firestore {
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
         (!('photoCount' in data) || (data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 50)) &&
         (!('hasNfdFile' in data) || data.hasNfdFile is bool) &&
+        (!('timeline' in data) || isValidTimelineList(data.timeline)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    function isValidCreditUsage(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'brandId', 'amount', 'date', 'ref', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'brandId', 'amount', 'date', 'ref', 'createdAt', 'updatedAt']) &&
+    function isValidAttachment(data, isTeamScope) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'claimId', 'kind', 'name', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'teamId', 'claimId', 'kind', 'name', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'
+        ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        isValidId(data.claimId) &&
+        data.kind is string && (data.kind == 'photo' || data.kind == 'nfd') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+        data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 780000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCreditUsage(data, isTeamScope) {
+      return data.keys().hasAll(['id', 'ownerId', 'brandId', 'amount', 'date', 'ref', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'teamId', 'brandId', 'amount', 'date', 'ref', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
         isValidId(data.brandId) &&
         data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
         data.date is string && data.date.size() >= 1 && data.date.size() <= 20 &&
@@ -154,10 +214,77 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTeam(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'inviteCode', 'stores', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'inviteCode', 'stores', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        isValidInviteCode(data.inviteCode) &&
+        isValidStoresList(data.stores) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['uid', 'teamId', 'displayName', 'email', 'role', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'email', 'photoUrl', 'role', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.teamId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.role is string && (data.role == 'owner' || data.role == 'member') &&
+        (!('inviteCode' in data) || isValidInviteCode(data.inviteCode)) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamInvite(data) {
+      return data.keys().hasAll(['code', 'teamId', 'teamName', 'ownerId', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'teamId', 'teamName', 'ownerId', 'active', 'createdAt', 'updatedAt']) &&
+        isValidInviteCode(data.code) &&
+        isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Admin Registry (read-only via client; managed out-of-band)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isOwner(adminUid);
       allow list, create, update, delete: if false;
+    }
+
+    // Exact-Code Invite Lookup Registry
+    match /teamInvites/{inviteCode} {
+      allow get: if isVerified() && isValidInviteCode(inviteCode);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidTeamInvite(incoming()) &&
+        incoming().code == inviteCode &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamOwner(incoming().teamId);
+
+      allow update: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidTeamInvite(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().teamId == existing().teamId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'teamName', 'updatedAt']);
+
+      allow delete: if isVerified() && isValidInviteCode(inviteCode) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Per-User Isolated Workspace
@@ -184,14 +311,18 @@ service cloud.firestore {
           (
             isOwner(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'photoUrl', 'storeName', 'roleTitle', 'theme', 'stores', 'updatedAt'
-            ])
+              'displayName', 'photoUrl', 'storeName', 'roleTitle', 'theme', 'stores', 'activeTeamId', 'updatedAt'
+            ]) &&
+            (
+              !('activeTeamId' in incoming()) ||
+              incoming().activeTeamId == '' ||
+              isTeamMember(incoming().activeTeamId)
+            )
           )
         );
 
       allow delete: if isValidId(userId) && isAdmin();
 
-      // Brands owned by the user
       match /brands/{brandId} {
         allow get: if isValidId(userId) && isValidId(brandId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
@@ -199,14 +330,14 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(brandId) &&
           isVerified() &&
           isOwner(userId) &&
-          isValidBrand(incoming()) &&
+          isValidBrand(incoming(), false) &&
           incoming().id == brandId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
 
         allow update: if isValidId(userId) && isValidId(brandId) &&
           isVerified() &&
-          isValidBrand(incoming()) &&
+          isValidBrand(incoming(), false) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
@@ -226,7 +357,6 @@ service cloud.firestore {
           isVerified() && (isOwner(userId) || isAdmin());
       }
 
-      // Claims owned by the user
       match /claims/{claimId} {
         allow get: if isValidId(userId) && isValidId(claimId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
@@ -234,7 +364,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(claimId) &&
           isVerified() &&
           isOwner(userId) &&
-          isValidClaim(incoming()) &&
+          isValidClaim(incoming(), false) &&
           incoming().id == claimId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -242,7 +372,7 @@ service cloud.firestore {
 
         allow update: if isValidId(userId) && isValidId(claimId) &&
           isVerified() &&
-          isValidClaim(incoming()) &&
+          isValidClaim(incoming(), false) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
@@ -256,17 +386,14 @@ service cloud.firestore {
             isAdmin() ||
             (
               isOwner(userId) && (
-                // Action: Status / Kanban transition
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-                // Action: Payment / NFD settlement update
-                incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'updatedAt']) ||
-                // Action: Full claim form edit
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
                   'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
                   'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
                   'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
-                  'notes', 'photoCount', 'hasNfdFile', 'updatedAt'
+                  'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
                 ])
               )
             )
@@ -276,7 +403,34 @@ service cloud.firestore {
           isVerified() && (isOwner(userId) || isAdmin());
       }
 
-      // Credit Usages owned by the user
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(userId) && isValidId(attachmentId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(attachmentId) &&
+          isVerified() &&
+          isOwner(userId) &&
+          isValidAttachment(incoming(), false) &&
+          incoming().id == attachmentId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)/claims/$(incoming().claimId));
+
+        allow update: if isValidId(userId) && isValidId(attachmentId) &&
+          isVerified() &&
+          isValidAttachment(incoming(), false) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().claimId == existing().claimId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mimeType', 'dataUrl', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(attachmentId) &&
+          isVerified() && (isOwner(userId) || isAdmin());
+      }
+
       match /creditUsages/{usageId} {
         allow get: if isValidId(userId) && isValidId(usageId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
@@ -284,7 +438,7 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(usageId) &&
           isVerified() &&
           isOwner(userId) &&
-          isValidCreditUsage(incoming()) &&
+          isValidCreditUsage(incoming(), false) &&
           incoming().id == usageId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -292,7 +446,7 @@ service cloud.firestore {
 
         allow update: if isValidId(userId) && isValidId(usageId) &&
           isVerified() &&
-          isValidCreditUsage(incoming()) &&
+          isValidCreditUsage(incoming(), false) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
@@ -311,6 +465,233 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && isValidId(usageId) &&
           isVerified() && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Shared Store / Team Workspace
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && (isTeamMember(teamId) || isOwner(existing().ownerId) || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(teamId) &&
+        isVerified() &&
+        isValidTeam(incoming()) &&
+        incoming().id == teamId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(teamId) &&
+        isVerified() &&
+        isValidTeam(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'stores', 'updatedAt'])
+          ) ||
+          (
+            isTeamMember(teamId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stores', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(teamId) && isVerified() &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /members/{memberUid} {
+        allow get: if isValidId(teamId) && isValidId(memberUid) &&
+          (isTeamMember(teamId) || isOwner(memberUid) || isAdmin());
+        allow list: if isValidId(teamId) &&
+          ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+
+        allow create: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() &&
+          isOwner(memberUid) &&
+          isValidTeamMember(incoming()) &&
+          incoming().uid == memberUid &&
+          incoming().teamId == teamId &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              incoming().role == 'owner' &&
+              isTeamOwner(teamId)
+            ) ||
+            (
+              incoming().role == 'member' &&
+              ('inviteCode' in incoming()) &&
+              exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)) &&
+              get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId &&
+              get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.active == true
+            )
+          );
+
+        allow update: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() &&
+          isValidTeamMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().teamId == existing().teamId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(memberUid) &&
+              isTeamMember(teamId) &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() && (isOwner(memberUid) || isTeamOwner(teamId) || isAdmin());
+      }
+
+      match /brands/{brandId} {
+        allow get: if isValidId(teamId) && isValidId(brandId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isValidId(teamId) && ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+
+        allow create: if isValidId(teamId) && isValidId(brandId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidBrand(incoming(), true) &&
+          incoming().id == brandId &&
+          incoming().teamId == teamId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(teamId) && isValidId(brandId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidBrand(incoming(), true) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
+            'channelType', 'whatsapp', 'email', 'website', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(teamId) && isValidId(brandId) &&
+          isVerified() && (isTeamMember(teamId) || isAdmin());
+      }
+
+      match /claims/{claimId} {
+        allow get: if isValidId(teamId) && isValidId(claimId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isValidId(teamId) && ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+
+        allow create: if isValidId(teamId) && isValidId(claimId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidClaim(incoming(), true) &&
+          incoming().id == claimId &&
+          incoming().teamId == teamId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId));
+
+        allow update: if isValidId(teamId) && isValidId(claimId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidClaim(incoming(), true) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isAdmin()) &&
+          (
+            incoming().brandId == existing().brandId ||
+            exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
+          ) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+              'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
+              'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
+              'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
+              'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(teamId) && isValidId(claimId) &&
+          isVerified() && (isTeamMember(teamId) || isAdmin());
+      }
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(teamId) && isValidId(attachmentId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isValidId(teamId) && ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+
+        allow create: if isValidId(teamId) && isValidId(attachmentId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidAttachment(incoming(), true) &&
+          incoming().id == attachmentId &&
+          incoming().teamId == teamId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(incoming().claimId));
+
+        allow update: if isValidId(teamId) && isValidId(attachmentId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidAttachment(incoming(), true) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().claimId == existing().claimId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mimeType', 'dataUrl', 'updatedAt']);
+
+        allow delete: if isValidId(teamId) && isValidId(attachmentId) &&
+          isVerified() && (isTeamMember(teamId) || isAdmin());
+      }
+
+      match /creditUsages/{usageId} {
+        allow get: if isValidId(teamId) && isValidId(usageId) && (isTeamMember(teamId) || isAdmin());
+        allow list: if isValidId(teamId) && ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+
+        allow create: if isValidId(teamId) && isValidId(usageId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidCreditUsage(incoming(), true) &&
+          incoming().id == usageId &&
+          incoming().teamId == teamId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId));
+
+        allow update: if isValidId(teamId) && isValidId(usageId) &&
+          isVerified() &&
+          isTeamMember(teamId) &&
+          isValidCreditUsage(incoming(), true) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().brandId == existing().brandId ||
+            exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['brandId', 'amount', 'date', 'ref', 'updatedAt']);
+
+        allow delete: if isValidId(teamId) && isValidId(usageId) &&
+          isVerified() && (isTeamMember(teamId) || isAdmin());
       }
     }
   }

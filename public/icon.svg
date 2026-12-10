@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="40" y1="24" x2="472" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="52%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="128" y1="32" x2="384" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bgGrad)" />
+  <rect x="34" y="34" width="444" height="444" rx="102" stroke="#ffffff" stroke-opacity="0.28" stroke-width="4" />
+  <path d="M52 136C52 80 96 36 152 36H360C416 36 460 80 460 136V200C350 245 162 245 52 200V136Z" fill="url(#glassSheen)" />
+  <!-- Stylized Footwear / Sole Mark + Shield Check -->
+  <g stroke="#ffffff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M168 318C148 318 134 300 138 272C143 236 164 196 176 156C184 128 214 114 240 126C262 136 270 162 258 190C244 224 226 254 224 282C222 304 202 318 168 318Z" fill="#ffffff" fill-opacity="0.16" />
+    <ellipse cx="176" cy="364" rx="34" ry="22" fill="#ffffff" fill-opacity="0.24" />
+    <path d="M306 160L376 190V256C376 312 344 358 306 378C268 358 236 312 236 256V190L306 160Z" fill="#ffffff" fill-opacity="0.18" />
+    <path d="M276 266L298 288L340 242" stroke-width="22" />
+  </g>
+</svg>

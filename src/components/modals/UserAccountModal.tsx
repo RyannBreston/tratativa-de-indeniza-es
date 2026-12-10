@@ -1,6 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, LogOut, Save, ShieldCheck, Store, User as UserIcon, X } from 'lucide-react';
-import type { UserProfileData } from '../../types/indemnity';
+import {
+  Check,
+  Cloud,
+  Copy,
+  KeyRound,
+  LogOut,
+  PlusCircle,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Store,
+  Trash2,
+  User as UserIcon,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import type { TeamInfo, TeamMember, UserProfileData } from '../../types/indemnity';
 
 interface UserAccountModalProps {
   isOpen: boolean;
@@ -8,9 +24,16 @@ interface UserAccountModalProps {
   stores: string[];
   hasLegacyLocalData: boolean;
   isSyncingCloud: boolean;
+  teamInfo: TeamInfo | null;
+  teamMembers: TeamMember[];
   onClose: () => void;
   onSaveProfile: (patch: { displayName: string; storeName: string; roleTitle: string }) => Promise<void>;
   onMigrateLegacyToAccount: () => Promise<void>;
+  onCreateTeam: (teamName: string, migrateCurrent: boolean) => Promise<void>;
+  onJoinTeam: (inviteCode: string) => Promise<void>;
+  onRegenerateInviteCode: () => Promise<void>;
+  onRemoveTeamMember: (memberUid: string) => Promise<void>;
+  onSwitchToPersonal: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
 
@@ -20,24 +43,44 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   stores,
   hasLegacyLocalData,
   isSyncingCloud,
+  teamInfo,
+  teamMembers,
   onClose,
   onSaveProfile,
   onMigrateLegacyToAccount,
+  onCreateTeam,
+  onJoinTeam,
+  onRegenerateInviteCode,
+  onRemoveTeamMember,
+  onSwitchToPersonal,
   onSignOut,
 }) => {
+  const [section, setSection] = useState<'profile' | 'team'>('profile');
   const [displayName, setDisplayName] = useState(userProfile.displayName);
   const [storeName, setStoreName] = useState(userProfile.storeName);
   const [roleTitle, setRoleTitle] = useState(userProfile.roleTitle);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Team creation / join states
+  const [newTeamName, setNewTeamName] = useState('');
+  const [migrateToTeam, setMigrateToTeam] = useState(true);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [teamBusy, setTeamBusy] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setDisplayName(userProfile.displayName);
     setStoreName(userProfile.storeName);
     setRoleTitle(userProfile.roleTitle);
+    setNewTeamName(userProfile.storeName ? `Equipe ${userProfile.storeName}` : 'Equipe da Loja');
+    setTeamError(null);
   }, [isOpen, userProfile]);
 
   if (!isOpen) return null;
+
+  const isTeamOwner = Boolean(teamInfo && teamInfo.ownerId === userProfile.uid);
 
   const initials = (userProfile.displayName || userProfile.email || 'U')
     .split(/\s+/)
@@ -45,7 +88,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     try {
@@ -60,6 +103,54 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     }
   };
 
+  const handleCreateTeamSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newTeamName.trim();
+    if (!clean) {
+      setTeamError('Informe um nome para a equipe ou loja.');
+      return;
+    }
+    setTeamError(null);
+    setTeamBusy(true);
+    try {
+      await onCreateTeam(clean, migrateToTeam);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Não foi possível criar a equipe.');
+    } finally {
+      setTeamBusy(false);
+    }
+  };
+
+  const handleJoinTeamSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = inviteCodeInput.trim();
+    if (!clean) {
+      setTeamError('Informe o código de convite da equipe.');
+      return;
+    }
+    setTeamError(null);
+    setTeamBusy(true);
+    try {
+      await onJoinTeam(clean);
+      setInviteCodeInput('');
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Código de convite inválido.');
+    } finally {
+      setTeamBusy(false);
+    }
+  };
+
+  const handleCopyInviteCode = async () => {
+    if (!teamInfo?.inviteCode) return;
+    try {
+      await navigator.clipboard.writeText(teamInfo.inviteCode);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Clipboard fallback not needed; user sees code directly
+    }
+  };
+
   return (
     <div
       onClick={(e) => {
@@ -67,7 +158,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-5">
+      <div className="liquid-glass-modal modal-panel-animate w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
+        {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
           <div className="flex items-center gap-3 min-w-0">
             {userProfile.photoUrl ? (
@@ -100,112 +192,405 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 px-1">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Conta autenticada e isolada</span>
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-            <Cloud className="w-3.5 h-3.5" />
-            <span>{isSyncingCloud ? 'Sincronizando...' : 'Nuvem ativa'}</span>
-          </span>
+        {/* Workspace Status + Section Switcher */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 px-1">
+            <span className="inline-flex items-center gap-1.5 font-medium truncate">
+              {teamInfo ? (
+                <>
+                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span className="truncate">
+                    Equipe ativa: <strong>{teamInfo.name}</strong>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Espaço pessoal isolado</span>
+                </>
+              )}
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
+              <Cloud className="w-3.5 h-3.5" />
+              <span>{isSyncingCloud ? 'Sincronizando...' : 'Nuvem ativa'}</span>
+            </span>
+          </div>
+
+          <div className="liquid-pill-bar p-1 grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => setSection('profile')}
+              className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                section === 'profile'
+                  ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>Minha Conta</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('team')}
+              className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                section === 'team'
+                  ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>
+                Equipe da Loja{teamMembers.length > 0 ? ` (${teamMembers.length})` : ''}
+              </span>
+            </button>
+          </div>
         </div>
 
-        {hasLegacyLocalData && (
-          <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-400/30 space-y-2">
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              Encontramos dados salvos neste navegador antes do login
-            </p>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Você pode importar marcas, tratativas e créditos anteriores diretamente para esta conta.
-            </p>
-            <button
-              type="button"
-              disabled={isSyncingCloud}
-              onClick={onMigrateLegacyToAccount}
-              className="apple-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>Importar para minha conta</span>
-            </button>
+        {section === 'profile' ? (
+          <>
+            {hasLegacyLocalData && (
+              <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-400/30 space-y-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  Encontramos dados salvos neste navegador antes do login
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Você pode importar marcas, tratativas e créditos anteriores diretamente para este espaço.
+                </p>
+                <button
+                  type="button"
+                  disabled={isSyncingCloud}
+                  onClick={onMigrateLegacyToAccount}
+                  className="apple-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>Importar agora</span>
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitProfile} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Nome de Exibição</label>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    maxLength={80}
+                    className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Loja / Unidade Padrão</label>
+                  <div className="relative">
+                    <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      value={stores.includes(storeName) ? storeName : stores[0] || 'Matriz'}
+                      onChange={(e) => setStoreName(e.target.value)}
+                      className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
+                    >
+                      {stores.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Função / Cargo</label>
+                  <input
+                    type="text"
+                    value={roleTitle}
+                    onChange={(e) => setRoleTitle(e.target.value)}
+                    maxLength={50}
+                    placeholder="Operador de Indenizações"
+                    className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sair da Conta</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="apple-btn-secondary px-3.5 py-2 text-xs font-medium"
+                  >
+                    Fechar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="apple-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isSaving ? 'Salvando...' : 'Salvar Perfil'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </>
+        ) : (
+          <div className="space-y-4">
+            {teamError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200"
+              >
+                {teamError}
+              </div>
+            )}
+
+            {teamInfo ? (
+              <>
+                <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-400/30 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {teamInfo.name}
+                      </h4>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                        Sincronização ao vivo ativada · Toda a equipe visualiza as mesmas tratativas, fotos, NFDs e créditos.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+                      {isTeamOwner ? 'Administrador' : 'Membro'}
+                    </span>
+                  </div>
+
+                  {/* Invite Code Box */}
+                  <div className="pt-2 border-t border-indigo-400/20 space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
+                      Código de Convite para Colaboradores
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="px-3 py-1.5 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-indigo-300/50 dark:border-white/15 font-mono text-sm font-bold tracking-widest text-slate-900 dark:text-white select-all">
+                        {teamInfo.inviteCode}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyInviteCode}
+                        className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                      {isTeamOwner && (
+                        <button
+                          type="button"
+                          disabled={teamBusy}
+                          onClick={async () => {
+                            setTeamBusy(true);
+                            try {
+                              await onRegenerateInviteCode();
+                            } finally {
+                              setTeamBusy(false);
+                            }
+                          }}
+                          title="Gerar um novo código (invalida o código anterior)"
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
+                          <span>Novo Código</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Members List */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-slate-500">
+                    Membros com Acesso ({teamMembers.length})
+                  </h4>
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {teamMembers.map((m) => (
+                      <div
+                        key={m.uid}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {m.displayName}
+                            {m.uid === userProfile.uid ? ' (Você)' : ''}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {m.email} · {m.role === 'owner' ? 'Administrador' : 'Colaborador'}
+                          </p>
+                        </div>
+                        {isTeamOwner && m.uid !== userProfile.uid && (
+                          <button
+                            type="button"
+                            disabled={teamBusy}
+                            onClick={async () => {
+                              setTeamBusy(true);
+                              try {
+                                await onRemoveTeamMember(m.uid);
+                              } finally {
+                                setTeamBusy(false);
+                              }
+                            }}
+                            title="Remover acesso deste colaborador"
+                            className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
+                  {!isTeamOwner ? (
+                    <button
+                      type="button"
+                      disabled={teamBusy}
+                      onClick={async () => {
+                        setTeamBusy(true);
+                        try {
+                          await onRemoveTeamMember(userProfile.uid);
+                        } finally {
+                          setTeamBusy(false);
+                        }
+                      }}
+                      className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sair da Equipe</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={teamBusy}
+                      onClick={async () => {
+                        setTeamBusy(true);
+                        try {
+                          await onSwitchToPersonal();
+                        } finally {
+                          setTeamBusy(false);
+                        }
+                      }}
+                      className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      Alternar para Espaço Pessoal
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="apple-btn-primary px-4 py-2 text-xs font-semibold"
+                  >
+                    Concluir
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-4">
+                {/* Option A: Create Team */}
+                <form
+                  onSubmit={handleCreateTeamSubmit}
+                  className="p-4 rounded-2xl bg-sky-500/10 border border-sky-400/30 space-y-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <PlusCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      Criar Equipe Compartilhada da Loja
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Gere um código de convite para que outros logins da mesma loja acompanhem e atualizem as mesmas indenizações em tempo real.
+                  </p>
+                  <input
+                    type="text"
+                    value={newTeamName}
+                    onChange={(e) => setNewTeamName(e.target.value)}
+                    maxLength={80}
+                    placeholder="Ex: Loja Centro — Calçados"
+                    className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                  />
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={migrateToTeam}
+                      onChange={(e) => setMigrateToTeam(e.target.checked)}
+                      className="rounded accent-sky-600"
+                    />
+                    <span>Copiar minhas marcas, tratativas e créditos atuais para a equipe</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={teamBusy}
+                    className="apple-btn-primary w-full py-2 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{teamBusy ? 'Criando equipe...' : 'Criar Espaço da Equipe'}</span>
+                  </button>
+                </form>
+
+                {/* Option B: Join Team */}
+                <form
+                  onSubmit={handleJoinTeamSubmit}
+                  className="p-4 rounded-2xl bg-white/55 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      Entrar em uma Equipe Existente
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Recebeu um código de convite da gerência ou de outro operador? Digite abaixo para acessar o painel compartilhado da loja.
+                  </p>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={inviteCodeInput}
+                        onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                        maxLength={24}
+                        placeholder="Código (ex: A8K4P9QW)"
+                        className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm font-mono uppercase tracking-wider"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={teamBusy}
+                      className="apple-btn-secondary px-4 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shrink-0 disabled:opacity-60"
+                    >
+                      {teamBusy ? 'Entrando...' : 'Entrar'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </div>
         )}
-
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nome de Exibição</label>
-            <div className="relative">
-              <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                maxLength={80}
-                className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Loja / Unidade Padrão</label>
-              <div className="relative">
-                <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <select
-                  value={stores.includes(storeName) ? storeName : stores[0] || 'Matriz'}
-                  onChange={(e) => setStoreName(e.target.value)}
-                  className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
-                >
-                  {stores.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Função / Cargo</label>
-              <input
-                type="text"
-                value={roleTitle}
-                onChange={(e) => setRoleTitle(e.target.value)}
-                maxLength={50}
-                placeholder="Operador de Indenizações"
-                className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sair da Conta</span>
-            </button>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="apple-btn-secondary px-3.5 py-2 text-xs font-medium"
-              >
-                Fechar
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="apple-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isSaving ? 'Salvando...' : 'Salvar Perfil'}</span>
-              </button>
-            </div>
-          </div>
-        </form>
       </div>
     </div>
   );

@@ -448,6 +448,52 @@ export function compressImageFile(
   });
 }
 
+export function ensureCompactDataUrl(
+  dataUrl: string,
+  maxLength = 700000
+): Promise<string | null> {
+  if (!dataUrl) return Promise.resolve(null);
+  if (dataUrl.length <= maxLength) return Promise.resolve(dataUrl);
+  if (!dataUrl.startsWith('data:image/')) return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const steps: Array<[number, number]> = [
+        [960, 0.72],
+        [760, 0.62],
+        [600, 0.55],
+      ];
+      for (const [maxDim, quality] of steps) {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0, width, height);
+        const out = canvas.toDataURL('image/jpeg', quality);
+        if (out.length <= maxLength) {
+          resolve(out);
+          return;
+        }
+      }
+      resolve(null);
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {

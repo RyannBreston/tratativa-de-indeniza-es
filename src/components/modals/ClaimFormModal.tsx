@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, X, Zap } from 'lucide-react';
+import { Camera, ImagePlus, X, Zap } from 'lucide-react';
 import {
   CLAIM_STATUSES,
   DEFECT_REASONS,
@@ -306,7 +306,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     const newPhotos: ClaimPhoto[] = [];
     for (const file of imageFiles) {
       try {
-        const dataUrl = await compressImageFile(file, 1024, 0.8);
+        const dataUrl = await compressImageFile(file, 960, 0.76);
         newPhotos.push({
           id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: file.name,
@@ -882,9 +882,9 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             />
           </div>
 
-          {/* Photo Upload */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
+          {/* Photo Upload & Direct Camera Capture */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-semibold">
                 Evidências Fotográficas do Calçado (Avaria, Solado, Etiqueta)
               </label>
@@ -893,48 +893,63 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </span>
             </div>
 
-            <label
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-                void processPhotos(e.dataTransfer.files);
-              }}
-              className={`flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-2xl transition cursor-pointer text-center ${
-                isDragOver
-                  ? 'border-sky-500 bg-sky-500/15'
-                  : 'border-sky-400/50 hover:border-sky-500 bg-sky-500/5 hover:bg-sky-500/10'
-              }`}
-            >
-              <Camera className="w-7 h-7 text-sky-500 mb-1.5" />
-              <span className="text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300">
-                Clique para anexar fotos ou arraste aqui
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                JPG, PNG ou WEBP · Compressão automática em alta nitidez
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  void processPhotos(e.target.files);
-                  e.target.value = '';
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="apple-btn-primary px-4 py-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer text-center">
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>Tirar Foto com Câmera</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    void processPhotos(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              <label
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(true);
                 }}
-              />
-            </label>
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(false);
+                  void processPhotos(e.dataTransfer.files);
+                }}
+                className={`flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed rounded-2xl transition cursor-pointer text-center text-xs sm:text-sm font-semibold ${
+                  isDragOver
+                    ? 'border-sky-500 bg-sky-500/15 text-sky-800 dark:text-sky-200'
+                    : 'border-sky-400/50 hover:border-sky-500 bg-sky-500/5 hover:bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                }`}
+              >
+                <ImagePlus className="w-4 h-4 shrink-0" />
+                <span>Escolher da Galeria / Arrastar</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void processPhotos(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              JPG, PNG ou WEBP · Compressão automática e sincronização na nuvem entre seus dispositivos
+            </p>
 
             {photos.length > 0 && (
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mt-3">
