@@ -1,11 +1,48 @@
-<div align="center">
+# Tratativa de Indenizações — Gestão & Relatórios de Calçados
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Aplicação web completa para controle de tratativas de indenizações de calçados, integração operacional com códigos **SETA**, leitura automática de **NFD (XML/PDF)**, carteira de créditos por fabricante, garantia ao consumidor (**CDC**), romaneio de coleta assinado, quadro Kanban e relatórios executivos em CSV e PDF.
 
-  <h1>Built with AI Studio</h2>
+Todos os dados e evidências fotográficas são armazenados localmente no navegador via **IndexedDB** de alta capacidade, com exportação/importação de backup em JSON e importação em lote via CSV do SETA — funcionando 100% sem necessidade de servidor externo, pronto para hospedagem gratuita no **Netlify**.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Tecnologias
+- **React 19** + **TypeScript**
+- **Vite** + **Tailwind CSS v4**
+- **IndexedDB** (armazenamento local persistente com suporte a anexos de fotos e NFDs)
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Rodando localmente
 
-</div>
+```bash
+npm install
+npm run dev
+```
+
+## Build de produção
+
+```bash
+npm run build
+```
+
+## Como encaminhar para o GitHub e publicar no Netlify
+
+### 1. Subir o projeto para o GitHub
+```bash
+git init
+git add .
+git commit -m "feat: aplicação web Tratativa de Indenizações"
+git branch -M main
+git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
+git push -u origin main
+```
+
+### 2. Publicar no Netlify
+**Opção A — Integração contínua via GitHub (Recomendado):**
+1. Acesse [app.netlify.com](https://app.netlify.com) e clique em **Add new site** → **Import an existing project**.
+2. Conecte sua conta do **GitHub** e selecione o repositório.
+3. O arquivo `netlify.toml` já configura automaticamente:
+   - **Build command:** `npm run build`
+   - **Publish directory:** `dist`
+4. Clique em **Deploy site**.
+
+**Opção B — Deploy manual rápido:**
+1. Execute `npm run build` localmente.
+2. Arraste a pasta `dist/` gerada para a área de deploy manual no painel do Netlify.

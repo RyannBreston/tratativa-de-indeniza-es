@@ -1,0 +1,41 @@
+import React from 'react';
+import { X } from 'lucide-react';
+import type { ToastItem } from '../types/indemnity';
+
+interface ToastContainerProps {
+  toasts: ToastItem[];
+  onDismiss: (id: string) => void;
+}
+
+export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismiss }) => {
+  const colorMap: Record<ToastItem['type'], string> = {
+    success:
+      'border-emerald-400/50 bg-emerald-500/20 text-emerald-950 dark:text-emerald-100',
+    error: 'border-rose-400/50 bg-rose-500/20 text-rose-950 dark:text-rose-100',
+    warning:
+      'border-amber-400/50 bg-amber-500/20 text-amber-950 dark:text-amber-100',
+    info: 'border-sky-400/50 bg-sky-500/20 text-slate-900 dark:text-white',
+  };
+
+  return (
+    <div className="toast-container fixed top-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          role="status"
+          className={`pointer-events-auto liquid-glass-modal px-4 py-3 text-xs sm:text-sm font-medium border ${colorMap[t.type]} flex items-center justify-between gap-3 modal-panel-animate`}
+        >
+          <span>{t.message}</span>
+          <button
+            type="button"
+            onClick={() => onDismiss(t.id)}
+            aria-label="Fechar notificação"
+            className="p-1 rounded-lg opacity-65 hover:opacity-100 transition-opacity shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};

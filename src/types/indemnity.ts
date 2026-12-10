@@ -1,0 +1,162 @@
+export type TabId = 'dashboard' | 'approved' | 'brands' | 'report';
+export type ViewMode = 'grid' | 'kanban';
+export type ThemeMode = 'light' | 'dark';
+
+export type ClaimOriginType = 'Estoque / Loja' | 'Cliente / Garantia';
+export type ClaimStatus =
+  | 'Em Análise'
+  | 'Aprovada'
+  | 'Pendente'
+  | 'Paga / Creditada'
+  | 'Recusada';
+
+export type PaymentMethod =
+  | 'Aguardando definição'
+  | 'Abatimento em duplicatas pago'
+  | 'Desconto no próximo pedido'
+  | 'Pago em PIX';
+
+export type PhysicalStatus =
+  | 'Aguardando coleta na loja'
+  | 'Enviado via transportadora / Correios'
+  | 'Coletado pelo representante'
+  | 'Descarte autorizado pela fábrica'
+  | 'Devolvido ao cliente';
+
+export interface ClaimPhoto {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+export interface NfdFile {
+  name: string;
+  type: string;
+  dataUrl: string;
+}
+
+export interface TimelineEntry {
+  at: string;
+  text: string;
+}
+
+export interface Brand {
+  id: string;
+  name: string;
+  setaCode: string;
+  cnpj: string;
+  segment: string;
+  slaDays: number;
+  channelType: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+}
+
+export interface Claim {
+  id: string;
+  protocol: string;
+  originType: ClaimOriginType;
+  storeName: string;
+  requester: string;
+  customerName: string;
+  customerPhone: string;
+  saleDate: string;
+  brandId: string;
+  setaCode: string;
+  product: string;
+  shoeSize: string;
+  pairsCount: number;
+  unitValue: number;
+  value: number;
+  originNfe: string;
+  date: string;
+  status: ClaimStatus;
+  physicalStatus: PhysicalStatus | string;
+  trackingCode: string;
+  reason: string;
+  paymentMethod: PaymentMethod | string;
+  paymentRef: string;
+  nfdNumber: string;
+  nfdFile: NfdFile | null;
+  notes: string;
+  photos: ClaimPhoto[];
+  timeline: TimelineEntry[];
+}
+
+export interface CreditUsage {
+  id: string;
+  brandId: string;
+  amount: number;
+  date: string;
+  ref: string;
+}
+
+export interface AppPersistedState {
+  brands: Brand[];
+  claims: Claim[];
+  stores: string[];
+  creditUsages: CreditUsage[];
+  theme: ThemeMode;
+  updatedAt?: string;
+}
+
+export type ToastType = 'success' | 'error' | 'warning' | 'info';
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  type: ToastType;
+}
+
+export const DEFECT_REASONS = [
+  'Descolamento de solado',
+  'Costura rompida / descosturado',
+  'Descascamento do cabedal / material',
+  'Defeito de palmilha / acabamento',
+  'Par trocado / numeração divergente',
+  'Mancha / falha de tingimento',
+  'Quebra de salto / fivela / zíper',
+  'Avaria no transporte',
+] as const;
+
+export const CLAIM_STATUSES: ClaimStatus[] = [
+  'Em Análise',
+  'Aprovada',
+  'Pendente',
+  'Paga / Creditada',
+  'Recusada',
+];
+
+export const PAYMENT_METHODS: PaymentMethod[] = [
+  'Aguardando definição',
+  'Abatimento em duplicatas pago',
+  'Desconto no próximo pedido',
+  'Pago em PIX',
+];
+
+export const PHYSICAL_STATUSES: PhysicalStatus[] = [
+  'Aguardando coleta na loja',
+  'Enviado via transportadora / Correios',
+  'Coletado pelo representante',
+  'Descarte autorizado pela fábrica',
+  'Devolvido ao cliente',
+];
+
+export const BRAND_SEGMENTS = [
+  'Calçados Femininos',
+  'Calçados Masculinos',
+  'Tênis & Esportivo',
+  'Calçados Infantis',
+  'Linha Conforto / Ortopédico',
+  'Chinelos & Sandálias',
+] as const;
+
+export const CHANNEL_TYPES = [
+  'WhatsApp',
+  'E-mail',
+  'Site da Fabricante',
+  'WhatsApp + E-mail',
+  'WhatsApp + Site da Fabricante',
+  'E-mail + Site da Fabricante',
+] as const;
