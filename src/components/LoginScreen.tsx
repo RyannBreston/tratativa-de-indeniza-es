@@ -12,10 +12,8 @@ import {
 import {
   AlertCircle,
   ArrowRight,
-  Check,
   CheckCircle2,
   Code2,
-  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -32,7 +30,6 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, googleProvider } from '../firebase';
 import { GitHubIcon } from './GitHubDevSeal';
 import type { ThemeMode } from '../types/indemnity';
@@ -51,7 +48,6 @@ interface LoginScreenProps {
 function mapFirebaseAuthError(error: unknown): {
   message: string;
   needsConsoleProvider?: boolean;
-  unauthorizedDomain?: string;
 } {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
@@ -77,13 +73,10 @@ function mapFirebaseAuthError(error: unknown): {
       return { message: 'O navegador bloqueou o pop-up do Google. Permita pop-ups para continuar.' };
     case 'auth/network-request-failed':
       return { message: 'Falha de conexão com a internet. Verifique sua rede.' };
-    case 'auth/unauthorized-domain': {
-      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    case 'auth/unauthorized-domain':
       return {
-        message: `O domínio "${currentHost || 'atual'}" ainda não está autorizado no Firebase Authentication do projeto "${firebaseConfig.projectId}".`,
-        unauthorizedDomain: currentHost || undefined,
+        message: 'Não foi possível autenticar com o Google neste endereço no momento. Tente novamente em instantes ou entre com e-mail e senha.',
       };
-    }
     case 'auth/operation-not-allowed':
       return {
         message:
@@ -118,25 +111,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
-  const [copiedHost, setCopiedHost] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-
-  const handleCopyDomain = async () => {
-    if (!unauthorizedHost) return;
-    try {
-      await navigator.clipboard.writeText(unauthorizedHost);
-      setCopiedHost(true);
-      onNotify('Domínio copiado para a área de transferência.', 'success');
-      setTimeout(() => setCopiedHost(false), 2000);
-    } catch {
-      onNotify('Copie o domínio exibido manualmente.', 'info');
-    }
-  };
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
-    setUnauthorizedHost(null);
     setInfoMsg(null);
     setIsGoogleLoading(true);
     try {
@@ -145,7 +123,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } catch (error) {
       const parsed = mapFirebaseAuthError(error);
       setErrorMsg(parsed.message);
-      setUnauthorizedHost(parsed.unauthorizedDomain || null);
     } finally {
       setIsGoogleLoading(false);
     }
@@ -154,7 +131,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    setUnauthorizedHost(null);
     setInfoMsg(null);
 
     const cleanEmail = email.trim();
@@ -172,7 +148,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       } catch (error) {
         const parsed = mapFirebaseAuthError(error);
         setErrorMsg(parsed.message);
-        setUnauthorizedHost(parsed.unauthorizedDomain || null);
       } finally {
         setIsSubmitting(false);
       }
@@ -210,7 +185,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       } catch (error) {
         const parsed = mapFirebaseAuthError(error);
         setErrorMsg(parsed.message);
-        setUnauthorizedHost(parsed.unauthorizedDomain || null);
       } finally {
         setIsSubmitting(false);
       }
@@ -224,7 +198,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } catch (error) {
       const parsed = mapFirebaseAuthError(error);
       setErrorMsg(parsed.message);
-      setUnauthorizedHost(parsed.unauthorizedDomain || null);
     } finally {
       setIsSubmitting(false);
     }
@@ -537,51 +510,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 space-y-2 leading-relaxed"
+                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2 leading-relaxed"
                   >
-                    <div className="flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>{errorMsg}</span>
-                    </div>
-
-                    {unauthorizedHost && (
-                      <div className="pl-6 space-y-2 pt-1 border-t border-rose-400/20">
-                        <p className="text-[11px] text-rose-800/90 dark:text-rose-100/90">
-                          Acesse <strong>Authentication &gt; Configurações &gt; Domínios autorizados</strong> e adicione:
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <code className="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-900/70 border border-rose-300/50 dark:border-white/15 font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all">
-                            {unauthorizedHost}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={handleCopyDomain}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/80 dark:bg-white/10 hover:bg-white dark:hover:bg-white/20 text-[11px] font-semibold text-slate-800 dark:text-white border border-rose-300/40 dark:border-white/15 transition-colors"
-                          >
-                            {copiedHost ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                <span>Copiado</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" />
-                                <span>Copiar domínio</span>
-                              </>
-                            )}
-                          </button>
-                          <a
-                            href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold transition-colors"
-                          >
-                            <span>Autorizar no Firebase</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    )}
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
                   </div>
                 )}
 
