@@ -271,12 +271,13 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {approvedClaims.map((c) => (
+          {approvedClaims.map((c, idx) => (
             <ClaimCard
               key={c.id}
               claim={c}
               brands={brands}
               skuMap={skuMap}
+              index={idx}
               isActive={activeClaimId === c.id}
               onOpenDetail={onOpenDetailModal}
               onSendWhatsApp={onSendWhatsApp}

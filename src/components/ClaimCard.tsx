@@ -10,10 +10,29 @@ import {
 } from '../utils/storage';
 import { PaymentBadge, SlaBadge, StatusBadge } from './Badges';
 
+const STAGGER_DELAY_CLASSES = [
+  '[animation-delay:0ms]',
+  '[animation-delay:40ms]',
+  '[animation-delay:80ms]',
+  '[animation-delay:120ms]',
+  '[animation-delay:160ms]',
+  '[animation-delay:200ms]',
+  '[animation-delay:240ms]',
+  '[animation-delay:280ms]',
+  '[animation-delay:320ms]',
+] as const;
+
+const PHOTO_DELAY_CLASSES = [
+  'delay-0',
+  'delay-75',
+  'delay-150',
+] as const;
+
 interface ClaimCardProps {
   claim: Claim;
   brands: Brand[];
   skuMap: Record<string, number>;
+  index?: number;
   isSelected?: boolean;
   isActive?: boolean;
   onToggleSelect?: (claimId: string) => void;
@@ -26,6 +45,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
   claim,
   brands,
   skuMap,
+  index = 0,
   isSelected = false,
   isActive = false,
   onToggleSelect,
@@ -40,26 +60,36 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
   const isCustomerOrigin = claim.originType === 'Cliente / Garantia';
   const lotCount = getClaimLotAlertCount(claim, skuMap);
   const isHighlighted = isSelected || isActive;
+  const staggerClass =
+    STAGGER_DELAY_CLASSES[Math.min(Math.max(index, 0), STAGGER_DELAY_CLASSES.length - 1)];
 
   return (
     <article
       onClick={() => onOpenDetail(claim.id)}
       aria-selected={isHighlighted}
-      className={`liquid-glass claim-card-interactive claim-card-enter p-5 flex flex-col justify-between gap-3.5 cursor-pointer group ${
-        isHighlighted ? 'claim-card-selected' : ''
+      className={`liquid-glass group relative overflow-hidden p-5 flex flex-col justify-between gap-3.5 cursor-pointer will-change-transform animate-claim-enter ${staggerClass} transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:scale-[1.012] active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 ${
+        isHighlighted
+          ? '-translate-y-0.5 border-sky-400/80 dark:border-sky-400/80 ring-2 ring-sky-400/35 bg-gradient-to-br from-sky-50/95 to-sky-100/85 dark:from-cyan-900/25 dark:to-blue-900/30 shadow-[0_20px_44px_-12px_rgba(14,165,233,0.28)] dark:shadow-[0_22px_50px_-12px_rgba(14,165,233,0.36)] hover:border-sky-500/95 hover:ring-sky-400/50 hover:shadow-[0_26px_54px_-12px_rgba(14,165,233,0.36)] dark:hover:shadow-[0_28px_56px_-12px_rgba(14,165,233,0.44)]'
+          : 'hover:border-sky-400/55 dark:hover:border-sky-400/50 hover:shadow-[0_22px_46px_-14px_rgba(14,165,233,0.22),0_12px_26px_-12px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_24px_52px_-12px_rgba(14,165,233,0.26),0_16px_36px_-12px_rgba(0,0,0,0.72)]'
       }`}
     >
+      {/* Tailwind Liquid Glass Hover Sheen */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/35 dark:via-sky-300/12 to-transparent opacity-0 transition-all duration-700 ease-out group-hover:translate-x-full group-hover:opacity-100 motion-reduce:hidden"
+      />
+
       {/* Top Highlight Indicator Bar */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-300 ${
+        className={`pointer-events-none absolute top-0 left-0 right-0 h-1 origin-center bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isHighlighted
             ? 'opacity-100 scale-x-100'
-            : 'opacity-0 scale-x-75 group-hover:opacity-75 group-hover:scale-x-100'
+            : 'opacity-0 scale-x-75 group-hover:opacity-85 group-hover:scale-x-100'
         }`}
       />
 
-      <div className="space-y-2.5">
+      <div className="space-y-2.5 relative">
         {/* Top Metadata Row */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
@@ -73,10 +103,10 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
                 aria-pressed={isSelected}
                 aria-label={isSelected ? 'Remover seleção da tratativa' : 'Selecionar tratativa para destaque'}
                 title={isSelected ? 'Desmarcar tratativa' : 'Selecionar tratativa'}
-                className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all duration-200 shrink-0 ${
+                className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all duration-200 ease-out shrink-0 ${
                   isSelected
                     ? 'bg-gradient-to-br from-sky-500 to-blue-600 border-sky-500 text-white shadow-sm scale-105'
-                    : 'bg-white/70 dark:bg-slate-900/60 border-slate-300/80 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400 hover:scale-110'
+                    : 'bg-white/70 dark:bg-slate-900/60 border-slate-300/80 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400 hover:scale-110 active:scale-95'
                 }`}
               >
                 <Check className="w-3 h-3 stroke-[3]" />
@@ -106,7 +136,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {isActive && (
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/18 text-sky-700 dark:text-sky-200 border border-sky-400/35">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/18 text-sky-700 dark:text-sky-200 border border-sky-400/35 transition-all duration-200">
                 Em foco
               </span>
             )}
@@ -128,7 +158,9 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
         {/* Brand, Model & Details */}
         <div>
           <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-semibold truncate">{brand.name}</span>
+            <span className="font-semibold truncate transition-colors duration-200 group-hover:text-slate-700 dark:group-hover:text-slate-200">
+              {brand.name}
+            </span>
             <span className="shrink-0 tabular-nums">{formatDateBR(claim.date)}</span>
           </div>
           <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -142,10 +174,10 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
               {claim.product}
             </h3>
             <ChevronRight
-              className={`w-4 h-4 shrink-0 transition-all duration-300 ${
+              className={`w-4 h-4 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isHighlighted
                   ? 'text-sky-600 dark:text-sky-300 opacity-100 translate-x-0'
-                  : 'text-sky-500 opacity-0 -translate-x-1.5 group-hover:opacity-100 group-hover:translate-x-0'
+                  : 'text-sky-500 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0'
               }`}
             />
           </div>
@@ -189,19 +221,19 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
       </div>
 
       {/* Footer: Photos, Quick Actions & Value */}
-      <div className="pt-3 border-t border-slate-300/40 dark:border-white/10 flex items-center justify-between gap-2">
+      <div className="relative pt-3 border-t border-slate-300/40 dark:border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          {photos.slice(0, 3).map((p) => (
+          {photos.slice(0, 3).map((p, idx) => (
             <img
               key={p.id}
               src={p.dataUrl}
               alt="Foto avaria"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-transform duration-300 ease-out group-hover:scale-105"
+              className={`w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105 group-hover:-translate-y-0.5`}
             />
           ))}
           {photos.length > 3 && (
-            <span className="w-8 h-8 rounded-lg bg-white/50 dark:bg-white/10 text-[11px] font-bold flex items-center justify-center tabular-nums transition-transform duration-300 group-hover:scale-105">
+            <span className="w-8 h-8 rounded-lg bg-white/50 dark:bg-white/10 text-[11px] font-bold flex items-center justify-center tabular-nums transition-all duration-300 delay-150 group-hover:scale-105 group-hover:-translate-y-0.5">
               +{photos.length - 3}
             </span>
           )}
@@ -218,7 +250,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
               onSendWhatsApp(claim.id);
             }}
             title="Cobrar no WhatsApp"
-            className="p-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 transition-all duration-200 hover:scale-110 active:scale-95"
+            className="p-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 transition-all duration-200 ease-out hover:scale-110 active:scale-95"
           >
             <MessageCircle className="w-3.5 h-3.5" />
           </button>
@@ -229,11 +261,11 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
               onPrintBoxLabel(claim.id);
             }}
             title="Imprimir Etiqueta da Caixa"
-            className="p-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 transition-all duration-200 hover:scale-110 active:scale-95"
+            className="p-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 transition-all duration-200 ease-out hover:scale-110 active:scale-95"
           >
             <Printer className="w-3.5 h-3.5" />
           </button>
-          <span className="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400 pl-1 tabular-nums transition-transform duration-200 group-hover:scale-[1.03]">
+          <span className="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400 pl-1 tabular-nums transition-transform duration-200 ease-out group-hover:scale-[1.03]">
             {formatCurrency(claim.value)}
           </span>
         </div>

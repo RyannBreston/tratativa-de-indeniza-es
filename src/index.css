@@ -1,6 +1,61 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --animate-claim-enter: claim-card-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-slide-up: fade-slide-up 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-glass-pop: glass-pop 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-mode-switch: mode-switch 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes claim-card-in {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 14px, 0) scale(0.975);
+      filter: blur(2px);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+      filter: blur(0);
+    }
+  }
+
+  @keyframes fade-slide-up {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 16px, 0);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes glass-pop {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 18px, 0) scale(0.965);
+      filter: blur(4px);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+      filter: blur(0);
+    }
+  }
+
+  @keyframes mode-switch {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.99);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+}
+
 :root {
   --bg-base: #eef2f9;
   --glass-bg: rgba(255, 255, 255, 0.72);
@@ -72,12 +127,31 @@ html.dark .orb {
   opacity: 0.28;
 }
 
+@keyframes orbDriftA {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(38px, 28px, 0) scale(1.07);
+  }
+}
+
+@keyframes orbDriftB {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-32px, -24px, 0) scale(1.06);
+  }
+}
+
 .orb-1 {
   width: 520px;
   height: 520px;
   top: -140px;
   left: -100px;
   background: radial-gradient(circle, #60a5fa 0%, #a5b4fc 55%, transparent 75%);
+  animation: orbDriftA 22s ease-in-out infinite alternate;
 }
 
 .orb-2 {
@@ -86,6 +160,7 @@ html.dark .orb {
   top: 20%;
   right: -120px;
   background: radial-gradient(circle, #38bdf8 0%, #818cf8 55%, transparent 75%);
+  animation: orbDriftB 26s ease-in-out infinite alternate;
 }
 
 .orb-3 {
@@ -94,6 +169,15 @@ html.dark .orb {
   bottom: -160px;
   left: 28%;
   background: radial-gradient(circle, #34d399 0%, #60a5fa 55%, transparent 75%);
+  animation: orbDriftA 28s ease-in-out infinite alternate-reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-1,
+  .orb-2,
+  .orb-3 {
+    animation: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -101,203 +185,35 @@ html.dark .orb {
     scroll-behavior: auto;
   }
   .view-animate,
-  .modal-backdrop-fluid,
-  .claim-card-enter {
+  .modal-backdrop-fluid {
     animation: none !important;
-  }
-  .claim-card-interactive,
-  .kanban-card-interactive {
-    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
-  }
-  .claim-card-interactive:hover,
-  .claim-card-selected:hover,
-  .kanban-card-interactive:hover,
-  .kanban-card-selected:hover {
-    transform: none !important;
   }
 }
 
 /* Core Glass Surfaces */
-.liquid-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(175%);
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), 0 12px 32px -12px rgba(15, 23, 42, 0.10);
-  border-radius: 22px;
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, background-color 0.24s ease;
-}
-
-html.dark .liquid-glass {
-  box-shadow: var(--glass-highlight), 0 16px 40px -12px rgba(0, 0, 0, 0.50);
-}
-
-.liquid-glass-hover:hover {
-  transform: translate3d(0, -3px, 0);
-  box-shadow: var(--glass-highlight), 0 22px 46px -14px rgba(15, 23, 42, 0.16);
-}
-
-html.dark .liquid-glass-hover:hover {
-  box-shadow: var(--glass-highlight), 0 22px 50px -12px rgba(0, 0, 0, 0.68);
-}
-
-/* Enhanced Claim Card Hover, Sheen & Selected Highlight */
-@keyframes cardReveal {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.985);
+@layer components {
+  .liquid-glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(24px) saturate(175%);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-highlight), 0 12px 32px -12px rgba(15, 23, 42, 0.10);
+    border-radius: 22px;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, background-color 0.24s ease;
   }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+
+  html.dark .liquid-glass {
+    box-shadow: var(--glass-highlight), 0 16px 40px -12px rgba(0, 0, 0, 0.50);
   }
-}
 
-.claim-card-enter {
-  animation: cardReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+  .liquid-glass-hover:hover {
+    transform: translate3d(0, -3px, 0);
+    box-shadow: var(--glass-highlight), 0 22px 46px -14px rgba(15, 23, 42, 0.16);
+  }
 
-.claim-card-interactive {
-  position: relative;
-  overflow: hidden;
-  will-change: transform, box-shadow;
-  transition:
-    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.25s ease,
-    background 0.25s ease;
-}
-
-.claim-card-interactive::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    120deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.34) 48%,
-    transparent 76%
-  );
-  transform: translateX(-115%);
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
-  opacity: 0;
-  pointer-events: none;
-}
-
-html.dark .claim-card-interactive::before {
-  background: linear-gradient(
-    120deg,
-    transparent 20%,
-    rgba(56, 189, 248, 0.12) 48%,
-    transparent 76%
-  );
-}
-
-.claim-card-interactive:hover {
-  transform: translate3d(0, -4px, 0) scale(1.012);
-  border-color: rgba(14, 165, 233, 0.48);
-  box-shadow:
-    var(--glass-highlight),
-    0 22px 46px -14px rgba(14, 165, 233, 0.22),
-    0 12px 26px -12px rgba(15, 23, 42, 0.14);
-}
-
-html.dark .claim-card-interactive:hover {
-  border-color: rgba(56, 189, 248, 0.48);
-  box-shadow:
-    var(--glass-highlight),
-    0 24px 52px -12px rgba(14, 165, 233, 0.26),
-    0 16px 36px -12px rgba(0, 0, 0, 0.72);
-}
-
-.claim-card-interactive:hover::before {
-  opacity: 1;
-  transform: translateX(115%);
-}
-
-.claim-card-interactive:active {
-  transform: translate3d(0, -1px, 0) scale(0.992);
-}
-
-.claim-card-selected {
-  background: linear-gradient(
-    155deg,
-    rgba(240, 249, 255, 0.94) 0%,
-    rgba(224, 242, 254, 0.84) 100%
-  );
-  border-color: rgba(14, 165, 233, 0.78);
-  transform: translate3d(0, -2px, 0);
-  box-shadow:
-    var(--glass-highlight),
-    0 0 0 2px rgba(14, 165, 233, 0.34),
-    0 20px 44px -12px rgba(14, 165, 233, 0.28);
-}
-
-html.dark .claim-card-selected {
-  background: linear-gradient(
-    155deg,
-    rgba(14, 116, 144, 0.26) 0%,
-    rgba(30, 58, 138, 0.28) 100%
-  );
-  border-color: rgba(56, 189, 248, 0.78);
-  box-shadow:
-    var(--glass-highlight),
-    0 0 0 2px rgba(56, 189, 248, 0.34),
-    0 22px 50px -12px rgba(14, 165, 233, 0.36);
-}
-
-.claim-card-selected:hover {
-  transform: translate3d(0, -5px, 0) scale(1.014);
-  border-color: rgba(2, 132, 199, 0.95);
-  box-shadow:
-    var(--glass-highlight),
-    0 0 0 2px rgba(14, 165, 233, 0.48),
-    0 26px 54px -12px rgba(14, 165, 233, 0.36);
-}
-
-html.dark .claim-card-selected:hover {
-  border-color: rgba(56, 189, 248, 0.95);
-  box-shadow:
-    var(--glass-highlight),
-    0 0 0 2px rgba(56, 189, 248, 0.48),
-    0 28px 56px -12px rgba(14, 165, 233, 0.44);
-}
-
-/* Kanban Cards Interactive & Selected States */
-.kanban-card-interactive {
-  will-change: transform, box-shadow;
-  transition:
-    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.22s ease,
-    background-color 0.22s ease;
-}
-
-.kanban-card-interactive:hover {
-  transform: translate3d(0, -3px, 0) scale(1.01);
-  border-color: rgba(14, 165, 233, 0.5);
-  box-shadow: 0 14px 30px -10px rgba(14, 165, 233, 0.22), 0 6px 16px -8px rgba(15, 23, 42, 0.14);
-}
-
-html.dark .kanban-card-interactive:hover {
-  border-color: rgba(56, 189, 248, 0.5);
-  box-shadow: 0 16px 34px -10px rgba(14, 165, 233, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.65);
-}
-
-.kanban-card-selected {
-  border-color: rgba(14, 165, 233, 0.85);
-  background-color: rgba(240, 249, 255, 0.95);
-  box-shadow:
-    0 0 0 2px rgba(14, 165, 233, 0.34),
-    0 14px 32px -10px rgba(14, 165, 233, 0.28);
-}
-
-html.dark .kanban-card-selected {
-  border-color: rgba(56, 189, 248, 0.85);
-  background-color: rgba(14, 116, 144, 0.28);
-  box-shadow:
-    0 0 0 2px rgba(56, 189, 248, 0.34),
-    0 16px 36px -10px rgba(14, 165, 233, 0.36);
+  html.dark .liquid-glass-hover:hover {
+    box-shadow: var(--glass-highlight), 0 22px 50px -12px rgba(0, 0, 0, 0.68);
+  }
 }
 
 .liquid-glass-modal {

@@ -217,15 +217,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setInfoMsg(null);
   };
 
+  const highlights = [
+    {
+      num: '01.',
+      title: 'Espaço Privado ou Equipe da Loja em Tempo Real',
+      desc: 'Mantenha seu ambiente individual isolado ou use um código de convite para toda a loja acompanhar e atualizar as mesmas tratativas ao vivo.',
+      delay: '[animation-delay:220ms]',
+    },
+    {
+      num: '02.',
+      title: 'Fluxo Completo de Indenizações e NFD',
+      desc: 'Leitura de XML NFD, acompanhamento de SLA em Kanban, romaneio de coleta e recibo de garantia CDC.',
+      delay: '[animation-delay:290ms]',
+    },
+    {
+      num: '03.',
+      title: 'Câmera Direta + Sincronização de Fotos e Histórico',
+      desc: 'Fotografe avarias direto pelo celular e mantenha evidências, NFDs e linha do tempo disponíveis em qualquer dispositivo.',
+      delay: '[animation-delay:360ms]',
+    },
+  ] as const;
+
   return (
     <div className="min-h-screen relative flex flex-col justify-between p-4 sm:p-6 lg:p-10">
       {/* Top Bar (Brand + PWA Install + Theme Toggle) */}
-      <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25">
-            <Footprints className="w-5 h-5" />
+      <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4 animate-fade-slide-up motion-reduce:animate-none">
+        <div className="group flex items-center gap-3 cursor-default">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3 group-hover:shadow-lg group-hover:shadow-blue-500/35">
+            <Footprints className="w-5 h-5 transition-transform duration-300 group-hover:scale-105" />
           </div>
-          <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap">
+          <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap transition-colors duration-200 group-hover:text-sky-700 dark:group-hover:text-sky-300">
             Tratativa de Indenizações
           </span>
         </div>
@@ -238,16 +259,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             onClick={onToggleTheme}
             title="Alternar Tema Claro / Escuro"
             aria-label="Alternar tema"
-            className="apple-btn-secondary px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
+            className="apple-btn-secondary px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-all duration-200 active:scale-95"
           >
             {theme === 'dark' ? (
               <>
-                <Sun className="w-4 h-4 text-amber-400" />
+                <Sun className="w-4 h-4 text-amber-400 transition-transform duration-300 hover:rotate-45" />
                 <span className="hidden sm:inline">Modo Claro</span>
               </>
             ) : (
               <>
-                <Moon className="w-4 h-4 text-indigo-600" />
+                <Moon className="w-4 h-4 text-indigo-600 transition-transform duration-300 hover:-rotate-12" />
                 <span className="hidden sm:inline">Modo Escuro</span>
               </>
             )}
@@ -256,71 +277,58 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </div>
 
       {/* Main Split Liquid Glass Experience */}
-      <main className="max-w-6xl w-full mx-auto my-auto py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch view-animate">
+      <main className="max-w-6xl w-full mx-auto my-auto py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
         {/* Editorial Left Panel */}
         <section className="lg:col-span-6 flex flex-col justify-between p-2 sm:p-4 space-y-8">
           <div className="space-y-4">
-            <p className="text-xs font-semibold text-sky-700 dark:text-sky-300">
+            <p className="text-xs font-semibold text-sky-700 dark:text-sky-300 animate-fade-slide-up [animation-delay:60ms] motion-reduce:animate-none">
               Acesso Individual · Gestão Calçadista, SETA &amp; NFD
             </p>
-            <h1 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight leading-[1.12] text-slate-900 dark:text-white [text-wrap:balance]">
+            <h1 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-extrabold tracking-tight leading-[1.12] text-slate-900 dark:text-white [text-wrap:balance] animate-fade-slide-up [animation-delay:120ms] motion-reduce:animate-none">
               Cada usuário com seu login, suas tratativas e seu controle isolado.
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl animate-fade-slide-up [animation-delay:170ms] motion-reduce:animate-none">
               Entre com seu e-mail e senha para acessar marcas cadastradas, fotos, NFDs, carteira de créditos por fabricante, ocorrências CDC e relatórios executivos sincronizados em nuvem.
             </p>
           </div>
 
           <div className="space-y-0 border-t border-slate-300/60 dark:border-white/10">
-            <div className="py-4 border-b border-slate-300/50 dark:border-white/10 flex items-start gap-3.5">
-              <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400 pt-0.5 tabular-nums">
-                01.
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Espaço Privado ou Equipe da Loja em Tempo Real
-                </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Mantenha seu ambiente individual isolado ou use um código de convite para toda a loja acompanhar e atualizar as mesmas tratativas ao vivo.
-                </p>
+            {highlights.map((item, idx) => (
+              <div
+                key={item.num}
+                className={`group py-4 flex items-start gap-3.5 animate-fade-slide-up ${item.delay} motion-reduce:animate-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:translate-x-1.5 motion-reduce:hover:translate-x-0 ${
+                  idx < highlights.length - 1
+                    ? 'border-b border-slate-300/50 dark:border-white/10'
+                    : ''
+                }`}
+              >
+                <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400 pt-0.5 tabular-nums transition-all duration-300 group-hover:scale-110 group-hover:text-sky-500 dark:group-hover:text-sky-300 shrink-0">
+                  {item.num}
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white transition-colors duration-200 group-hover:text-sky-700 dark:group-hover:text-sky-300">
+                    {item.title}
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
               </div>
-            </div>
-
-            <div className="py-4 border-b border-slate-300/50 dark:border-white/10 flex items-start gap-3.5">
-              <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400 pt-0.5 tabular-nums">
-                02.
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Fluxo Completo de Indenizações e NFD
-                </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Leitura de XML NFD, acompanhamento de SLA em Kanban, romaneio de coleta e recibo de garantia CDC.
-                </p>
-              </div>
-            </div>
-
-            <div className="py-4 flex items-start gap-3.5">
-              <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400 pt-0.5 tabular-nums">
-                03.
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Câmera Direta + Sincronização de Fotos e Histórico
-                </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Fotografe avarias direto pelo celular e mantenha evidências, NFDs e linha do tempo disponíveis em qualquer dispositivo.
-                </p>
-              </div>
-            </div>
+            ))}
           </div>
         </section>
 
         {/* Liquid Glass Auth Card */}
         <section className="lg:col-span-6 flex items-center justify-center">
-          <div className="liquid-glass-modal w-full max-w-md p-6 sm:p-8 space-y-6">
+          <div className="liquid-glass-modal group/card relative overflow-hidden w-full max-w-md p-6 sm:p-8 space-y-6 animate-glass-pop [animation-delay:110ms] motion-reduce:animate-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-sky-300/70 dark:hover:border-sky-400/30 hover:shadow-[0_32px_72px_-16px_rgba(14,165,233,0.22)] dark:hover:shadow-[0_32px_80px_-16px_rgba(14,165,233,0.20)]">
+            {/* Subtle Top Rim Highlight */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-sky-400/55 to-transparent opacity-60 transition-opacity duration-300 group-hover/card:opacity-100"
+            />
+
             {unverifiedUser ? (
-              <div className="space-y-5 view-animate">
+              <div key="unverified" className="space-y-5 animate-mode-switch motion-reduce:animate-none">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-md shrink-0">
                     <MailCheck className="w-5 h-5" />
@@ -346,7 +354,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2"
+                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2 animate-mode-switch"
                   >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{errorMsg}</span>
@@ -354,7 +362,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 )}
 
                 {infoMsg && (
-                  <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200 flex items-start gap-2">
+                  <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200 flex items-start gap-2 animate-mode-switch">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{infoMsg}</span>
                   </div>
@@ -393,10 +401,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             ) : (
               <>
-                {/* Card Title + Mode Switcher */}
+                {/* Card Title + Sliding Segmented Pill */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
+                    <div key={`header-${mode}`} className="animate-mode-switch motion-reduce:animate-none">
                       <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                         {mode === 'login' && 'Entrar no sistema'}
                         {mode === 'register' && 'Criar nova conta'}
@@ -408,13 +416,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         {mode === 'reset' && 'Receba um link de redefinição no seu e-mail'}
                       </p>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover/card:scale-105 group-hover/card:border-sky-400/45">
                       <ShieldCheck className="w-5 h-5" />
                     </div>
                   </div>
 
                   {mode !== 'reset' && (
-                    <div className="liquid-pill-bar p-1 grid grid-cols-2 gap-1">
+                    <div className="liquid-pill-bar relative p-1 grid grid-cols-2">
+                      {/* Sliding Liquid Glass Pill Indicator */}
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-white dark:bg-white/15 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          mode === 'register' ? 'translate-x-full' : 'translate-x-0'
+                        }`}
+                      />
                       <button
                         type="button"
                         onClick={() => {
@@ -422,9 +437,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           setErrorMsg(null);
                           setInfoMsg(null);
                         }}
-                        className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+                        className={`relative z-10 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ${
                           mode === 'login'
-                            ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                            ? 'text-slate-900 dark:text-white'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -437,9 +452,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           setErrorMsg(null);
                           setInfoMsg(null);
                         }}
-                        className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+                        className={`relative z-10 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ${
                           mode === 'register'
-                            ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                            ? 'text-slate-900 dark:text-white'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -452,7 +467,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2 leading-relaxed"
+                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2 leading-relaxed animate-mode-switch motion-reduce:animate-none"
                   >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{errorMsg}</span>
@@ -460,14 +475,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 )}
 
                 {infoMsg && (
-                  <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200 flex items-start gap-2 leading-relaxed">
+                  <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200 flex items-start gap-2 leading-relaxed animate-mode-switch motion-reduce:animate-none">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{infoMsg}</span>
                   </div>
                 )}
 
-                {/* Email / Password Form */}
-                <form onSubmit={handleSubmit} className="space-y-3.5">
+                {/* Animated Email / Password Form */}
+                <form
+                  key={mode}
+                  onSubmit={handleSubmit}
+                  className="space-y-3.5 animate-mode-switch motion-reduce:animate-none"
+                >
                   {mode === 'register' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -477,8 +496,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         >
                           Nome Completo *
                         </label>
-                        <div className="relative">
-                          <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <div className="relative group/input">
+                          <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
                           <input
                             id="authName"
                             name="displayName"
@@ -498,8 +517,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         >
                           Loja / Unidade
                         </label>
-                        <div className="relative">
-                          <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <div className="relative group/input">
+                          <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
                           <input
                             id="authStore"
                             name="storeName"
@@ -521,8 +540,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     >
                       E-mail *
                     </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <div className="relative group/input">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
                       <input
                         id="authEmail"
                         name="email"
@@ -554,14 +573,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                               setErrorMsg(null);
                               setInfoMsg(null);
                             }}
-                            className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                            className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-500 hover:underline transition-colors"
                           >
                             Esqueci minha senha
                           </button>
                         )}
                       </div>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <div className="relative group/input">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
                         <input
                           id="authPassword"
                           name="password"
@@ -577,7 +596,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           type="button"
                           onClick={() => setShowPassword((v) => !v)}
                           aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-all duration-200 hover:scale-110 active:scale-95"
                         >
                           {showPassword ? (
                             <EyeOff className="w-4 h-4" />
@@ -597,8 +616,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       >
                         Confirmar Senha *
                       </label>
-                      <div className="relative">
-                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <div className="relative group/input">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
                         <input
                           id="authConfirmPassword"
                           name="confirmPassword"
@@ -617,9 +636,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="apple-btn-primary w-full py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 mt-2"
+                    className="group/btn apple-btn-primary relative overflow-hidden w-full py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 mt-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-[0_14px_28px_-8px_rgba(37,99,235,0.52)] active:scale-[0.985]"
                   >
-                    <span>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full motion-reduce:hidden"
+                    />
+                    <span className="relative">
                       {isSubmitting
                         ? 'Processando...'
                         : mode === 'login'
@@ -628,7 +651,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         ? 'Criar Minha Conta'
                         : 'Enviar Link de Recuperação'}
                     </span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="relative w-4 h-4 transition-transform duration-200 ease-out group-hover/btn:translate-x-1" />
                   </button>
 
                   {mode === 'reset' && (
@@ -652,7 +675,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </main>
 
       {/* Footer with Liquid Glass Dev Seal & GitHub */}
-      <footer className="max-w-6xl w-full mx-auto text-center sm:text-left text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-300/40 dark:border-white/10">
+      <footer className="max-w-6xl w-full mx-auto text-center sm:text-left text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-300/40 dark:border-white/10 animate-fade-slide-up [animation-delay:320ms] motion-reduce:animate-none">
         <span>Tratativa de Indenizações · Autenticação Segura por Usuário</span>
 
         <a

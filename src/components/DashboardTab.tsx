@@ -847,12 +847,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {filteredClaims.map((claim) => (
+            {filteredClaims.map((claim, idx) => (
               <ClaimCard
                 key={claim.id}
                 claim={claim}
                 brands={brands}
                 skuMap={skuMap}
+                index={idx}
                 isSelected={selectedIdSet.has(claim.id)}
                 isActive={activeClaimId === claim.id}
                 onToggleSelect={toggleSelectClaim}
@@ -912,13 +913,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       Arraste um card para cá
                     </div>
                   ) : (
-                    colItems.map((c) => {
+                    colItems.map((c, idx) => {
                       const brand = getBrandById(brands, c.brandId);
                       const slaInfo = getClaimSlaInfo(c, brand);
                       const lotCount = getClaimLotAlertCount(c, skuMap);
                       const isKanbanSelected = selectedIdSet.has(c.id);
                       const isKanbanActive = activeClaimId === c.id;
                       const isKanbanHighlighted = isKanbanSelected || isKanbanActive;
+                      const kanbanDelays = [
+                        '[animation-delay:0ms]',
+                        '[animation-delay:40ms]',
+                        '[animation-delay:80ms]',
+                        '[animation-delay:120ms]',
+                        '[animation-delay:160ms]',
+                        '[animation-delay:200ms]',
+                      ] as const;
+                      const kanbanDelay =
+                        kanbanDelays[Math.min(idx, kanbanDelays.length - 1)];
                       return (
                         <div
                           key={c.id}
@@ -926,8 +937,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           onDragStart={(e) => e.dataTransfer.setData('text/plain', c.id)}
                           onClick={() => onOpenDetailModal(c.id)}
                           aria-selected={isKanbanHighlighted}
-                          className={`group p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/12 shadow-sm cursor-pointer space-y-2 kanban-card-interactive ${
-                            isKanbanHighlighted ? 'kanban-card-selected' : ''
+                          className={`group p-3 rounded-xl border shadow-sm cursor-pointer space-y-2 will-change-transform animate-claim-enter ${kanbanDelay} transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:scale-[1.01] active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 ${
+                            isKanbanHighlighted
+                              ? 'border-sky-400/85 bg-sky-50/95 dark:bg-cyan-900/25 ring-2 ring-sky-400/35 shadow-[0_14px_32px_-10px_rgba(14,165,233,0.28)] dark:shadow-[0_16px_36px_-10px_rgba(14,165,233,0.36)]'
+                              : 'bg-white/80 dark:bg-slate-900/70 border-slate-200/70 dark:border-white/12 hover:border-sky-400/50 hover:shadow-[0_14px_30px_-10px_rgba(14,165,233,0.22),0_6px_16px_-8px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_16px_34px_-10px_rgba(14,165,233,0.28),0_8px_20px_-8px_rgba(0,0,0,0.65)]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
