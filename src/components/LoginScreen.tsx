@@ -4,7 +4,6 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   updateProfile,
   type User,
@@ -30,7 +29,7 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth } from '../firebase';
 import { GitHubIcon } from './GitHubDevSeal';
 import { PWAInstallButton } from './PWAInstallButton';
 import type { ThemeMode } from '../types/indemnity';
@@ -46,10 +45,7 @@ interface LoginScreenProps {
   onNotify: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
-function mapFirebaseAuthError(error: unknown): {
-  message: string;
-  needsConsoleProvider?: boolean;
-} {
+function mapFirebaseAuthError(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')
@@ -59,42 +55,27 @@ function mapFirebaseAuthError(error: unknown): {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return { message: 'E-mail ou senha incorretos. Verifique os dados e tente novamente.' };
+      return 'E-mail ou senha incorretos. Verifique os dados e tente novamente.';
     case 'auth/invalid-email':
-      return { message: 'Informe um endereço de e-mail válido.' };
+      return 'Informe um endereço de e-mail válido.';
     case 'auth/missing-email':
-      return { message: 'Informe seu endereço de e-mail antes de continuar.' };
+      return 'Informe seu endereço de e-mail antes de continuar.';
     case 'auth/missing-password':
-      return { message: 'Informe sua senha antes de continuar.' };
+      return 'Informe sua senha antes de continuar.';
     case 'auth/email-already-in-use':
-      return { message: 'Este e-mail já está cadastrado. Use a aba "Entrar" para acessar.' };
+      return 'Este e-mail já está cadastrado. Use a aba "Entrar" para acessar.';
     case 'auth/weak-password':
-      return { message: 'A senha deve ter pelo menos 6 caracteres.' };
+      return 'A senha deve ter pelo menos 6 caracteres.';
     case 'auth/too-many-requests':
-      return { message: 'Muitas tentativas seguidas. Aguarde alguns instantes antes de tentar novamente.' };
-    case 'auth/popup-closed-by-user':
-      return { message: 'A janela de login do Google foi fechada antes da conclusão.' };
-    case 'auth/popup-blocked':
-      return { message: 'O navegador bloqueou o pop-up do Google. Permita pop-ups para continuar.' };
+      return 'Muitas tentativas seguidas. Aguarde alguns instantes antes de tentar novamente.';
     case 'auth/network-request-failed':
-      return { message: 'Falha de conexão com a internet. Verifique sua rede.' };
-    case 'auth/unauthorized-domain':
-      return {
-        message: 'Não foi possível autenticar com o Google neste endereço no momento. Tente novamente em instantes ou entre com e-mail e senha.',
-      };
+      return 'Falha de conexão com a internet. Verifique sua rede.';
     case 'auth/operation-not-allowed':
-      return {
-        message:
-          'O login por E-mail/Senha ainda não foi ativado no Firebase Console deste projeto. Você pode entrar imediatamente usando o botão "Entrar com Google" acima ou ativar "E-mail/senha" em Authentication > Sign-in method no Console do Firebase.',
-        needsConsoleProvider: true,
-      };
+      return 'O login por E-mail/Senha ainda não foi ativado no Firebase Console deste projeto. Ative "E-mail/senha" em Authentication > Sign-in method.';
     default:
-      return {
-        message:
-          error instanceof Error && error.message
-            ? error.message
-            : 'Não foi possível concluir a autenticação. Tente novamente.',
-      };
+      return error instanceof Error && error.message
+        ? error.message
+        : 'Não foi possível concluir a autenticação. Tente novamente.';
   }
 }
 
@@ -114,24 +95,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-
-  const handleGoogleLogin = async () => {
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setIsGoogleLoading(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      onNotify('Sessão iniciada com Google!', 'success');
-    } catch (error) {
-      const parsed = mapFirebaseAuthError(error);
-      setErrorMsg(parsed.message);
-    } finally {
-      setIsGoogleLoading(false);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -164,8 +129,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setInfoMsg('Enviamos um link de redefinição de senha para o seu e-mail.');
         onNotify('E-mail de recuperação enviado!', 'success');
       } catch (error) {
-        const parsed = mapFirebaseAuthError(error);
-        setErrorMsg(parsed.message);
+        setErrorMsg(mapFirebaseAuthError(error));
       } finally {
         setIsSubmitting(false);
       }
@@ -201,8 +165,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         await sendEmailVerification(cred.user);
         onNotify('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', 'info');
       } catch (error) {
-        const parsed = mapFirebaseAuthError(error);
-        setErrorMsg(parsed.message);
+        setErrorMsg(mapFirebaseAuthError(error));
       } finally {
         setIsSubmitting(false);
       }
@@ -214,8 +177,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       await signInWithEmailAndPassword(auth, cleanEmail, rawPassword);
       onNotify('Login realizado com sucesso!', 'success');
     } catch (error) {
-      const parsed = mapFirebaseAuthError(error);
-      setErrorMsg(parsed.message);
+      setErrorMsg(mapFirebaseAuthError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -231,8 +193,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setInfoMsg('Novo e-mail de verificação enviado! Confira também a pasta de spam.');
       onNotify('Link de verificação reenviado.', 'success');
     } catch (error) {
-      const parsed = mapFirebaseAuthError(error);
-      setErrorMsg(parsed.message);
+      setErrorMsg(mapFirebaseAuthError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -244,8 +205,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     try {
       await onVerifiedRefresh();
     } catch (error) {
-      const parsed = mapFirebaseAuthError(error);
-      setErrorMsg(parsed.message);
+      setErrorMsg(mapFirebaseAuthError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -259,7 +219,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen relative flex flex-col justify-between p-4 sm:p-6 lg:p-10">
-      {/* Top Bar (Brand + Theme Toggle) */}
+      {/* Top Bar (Brand + PWA Install + Theme Toggle) */}
       <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25">
@@ -307,7 +267,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               Cada usuário com seu login, suas tratativas e seu controle isolado.
             </h1>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Entre com sua conta individual para acessar marcas cadastradas, NFDs, carteira de créditos por fabricante, ocorrências CDC e relatórios executivos sincronizados com segurança.
+              Entre com seu e-mail e senha para acessar marcas cadastradas, fotos, NFDs, carteira de créditos por fabricante, ocorrências CDC e relatórios executivos sincronizados em nuvem.
             </p>
           </div>
 
@@ -318,10 +278,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </span>
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Espaço de Trabalho Privado por Usuário
+                  Espaço Privado ou Equipe da Loja em Tempo Real
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Cada conta mantém suas próprias tratativas, lojas, marcas e créditos separados com regras de segurança no banco de dados.
+                  Mantenha seu ambiente individual isolado ou use um código de convite para toda a loja acompanhar e atualizar as mesmas tratativas ao vivo.
                 </p>
               </div>
             </div>
@@ -346,10 +306,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </span>
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Anexos Rápidos + Sincronização em Nuvem
+                  Câmera Direta + Sincronização de Fotos e Histórico
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Seus protocolos e saldos ficam salvos na conta do usuário e disponíveis ao entrar novamente.
+                  Fotografe avarias direto pelo celular e mantenha evidências, NFDs e linha do tempo disponíveis em qualquer dispositivo.
                 </p>
               </div>
             </div>
@@ -488,46 +448,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </div>
                   )}
                 </div>
-
-                {/* One-Click Google Sign-In */}
-                {mode !== 'reset' && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isGoogleLoading || isSubmitting}
-                      onClick={handleGoogleLogin}
-                      className="apple-btn-secondary w-full py-2.5 px-4 text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2.5 disabled:opacity-60"
-                    >
-                      <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="#4285F4"
-                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                        />
-                      </svg>
-                      <span>
-                        {isGoogleLoading ? 'Conectando ao Google...' : 'Continuar com Google'}
-                      </span>
-                    </button>
-
-                    <div className="relative flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
-                      <span className="flex-1 h-px bg-slate-300/60 dark:bg-white/10" />
-                      <span>ou com e-mail e senha</span>
-                      <span className="flex-1 h-px bg-slate-300/60 dark:bg-white/10" />
-                    </div>
-                  </>
-                )}
 
                 {errorMsg && (
                   <div
@@ -696,7 +616,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   <button
                     type="submit"
-                    disabled={isSubmitting || isGoogleLoading}
+                    disabled={isSubmitting}
                     className="apple-btn-primary w-full py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 mt-2"
                   >
                     <span>

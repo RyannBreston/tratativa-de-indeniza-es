@@ -6,7 +6,7 @@
 Aplicação web moderna em estilo **Liquid Glass** para controle de tratativas de indenizações de calçados, autenticação individual por usuário, integração operacional com códigos **SETA**, leitura automática de **NFD (XML/PDF)**, carteira de créditos por fabricante, garantia ao consumidor (**CDC**), romaneio de coleta assinado, quadro Kanban com drag-and-drop e relatórios executivos em CSV e PDF.
 
 ## Principais Funcionalidades
-- **Login Multiusuário (Liquid Glass):** Tela de autenticação dedicada com **Google Login**, cadastro/entrada por **E-mail e Senha**, verificação de e-mail, recuperação de senha e tema Claro/Escuro sincronizado.
+- **Login por E-mail e Senha (Liquid Glass):** Tela de autenticação dedicada com entrada, criação de conta, verificação de e-mail, recuperação de senha e tema Claro/Escuro sincronizado.
 - **Espaço Pessoal ou Equipe Compartilhada em Tempo Real:** Trabalhe de forma isolada (`users/{userId}`) ou crie uma **Equipe da Loja** (`teams/{teamId}`) com código de convite para vários colaboradores acompanharem e editarem as mesmas tratativas ao vivo.
 - **Sincronização na Nuvem de Fotos, NFDs e Histórico:** Fotos comprimidas, arquivos NFD (XML/imagem/PDF) e a linha do tempo de cobranças ficam salvos no **Cloud Firestore** com fallback e cache local rápido em **IndexedDB**.
 - **PWA Instalável + Câmera Direta no Celular:** Instale no Android, iOS ou computador (com suporte offline via Service Worker) e fotografe avarias diretamente pela câmera traseira no cadastro ou nos detalhes da tratativa.
