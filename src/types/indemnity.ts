@@ -18,6 +18,7 @@ export type PaymentMethod =
   | 'Pago em PIX';
 
 export type PhysicalStatus =
+  | 'Aguardando tratativa'
   | 'Aguardando coleta na loja'
   | 'Enviado via transportadora / Correios'
   | 'Coletado pelo representante'
@@ -185,6 +186,7 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
 ];
 
 export const PHYSICAL_STATUSES: PhysicalStatus[] = [
+  'Aguardando tratativa',
   'Aguardando coleta na loja',
   'Enviado via transportadora / Correios',
   'Coletado pelo representante',

@@ -386,24 +386,29 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (existing().status != 'Paga / Creditada' || isAdmin()) &&
-          (
-            incoming().brandId == existing().brandId ||
-            exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
-          ) &&
           (
             isAdmin() ||
             (
               isOwner(userId) && (
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
-                  'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
-                  'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
-                  'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
-                  'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
-                ])
+                incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
+                (
+                  existing().status != 'Paga / Creditada' &&
+                  (
+                    incoming().brandId == existing().brandId ||
+                    exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
+                  ) &&
+                  (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+                      'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
+                      'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
+                      'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
+                      'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+                    ])
+                  )
+                )
               )
             )
           );
@@ -618,6 +623,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
+            incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
             (
               (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isAdmin()) &&
               (

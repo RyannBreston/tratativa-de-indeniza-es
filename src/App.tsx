@@ -54,6 +54,7 @@ import {
   saveCreditUsageToCloud,
   subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
+  updateClaimPhotosInCloud,
   updateClaimStatusInCloud,
   requestClaimDeletionInCloud,
   clearClaimDeletionRequestInCloud,
@@ -590,8 +591,11 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
+      const isPhotoAction = actionLabel === 'Enviar fotos' || actionLabel === 'Remover foto';
       showToast(
-        `${actionLabel}: operação bloqueada pelas regras de segurança (tratativas "Paga / Creditada" são bloqueadas após liquidação).`,
+        isPhotoAction
+          ? `${actionLabel}: sem permissão para atualizar os anexos desta tratativa. Verifique seu login e tente novamente.`
+          : `${actionLabel}: operação bloqueada pelas regras de segurança (dados financeiros/status de tratativas "Paga / Creditada" são protegidos após liquidação).`,
         'warning'
       );
     } else {
@@ -998,7 +1002,7 @@ export default function App() {
     };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
     if (workspaceTarget) {
-      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
+      void updateClaimPhotosInCloud(workspaceTarget, updatedClaim, actorName)
         .then(handleAttachmentSyncResult)
         .catch((err) => syncErrorToast('Enviar fotos', err));
     }
@@ -1022,7 +1026,7 @@ export default function App() {
     };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
     if (workspaceTarget) {
-      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName).catch((err) =>
+      void updateClaimPhotosInCloud(workspaceTarget, updatedClaim, actorName).catch((err) =>
         syncErrorToast('Remover foto', err)
       );
     }

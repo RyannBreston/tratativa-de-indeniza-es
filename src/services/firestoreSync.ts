@@ -796,6 +796,31 @@ export async function saveClaimToCloud(
   return syncClaimAttachmentsToCloud(target, claim);
 }
 
+export async function updateClaimPhotosInCloud(
+  target: WorkspaceTarget,
+  claim: Claim,
+  updatedByName?: string
+): Promise<AttachmentSyncResult> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claim.id, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    photoCount: Math.min(50, Math.max(0, Array.isArray(claim.photos) ? claim.photos.length : 0)),
+    timeline: clampTimeline(claim.timeline),
+    updatedAt: serverTimestamp(),
+  };
+  const actor = clampStr(updatedByName ?? claim.updatedByName, 80);
+  if (actor) {
+    patch.updatedByName = actor;
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  return syncClaimAttachmentsToCloud(target, claim);
+}
+
 export async function updateClaimStatusInCloud(
   target: WorkspaceTarget,
   claimId: string,
