@@ -171,7 +171,8 @@ export default function App() {
   const [creditUsageModalState, setCreditUsageModalState] = useState<{
     isOpen: boolean;
     preselectedBrandId: string | null;
-  }>({ isOpen: false, preselectedBrandId: null });
+    editingUsage: CreditUsage | null;
+  }>({ isOpen: false, preselectedBrandId: null, editingUsage: null });
   const [pendingDuplicateSave, setPendingDuplicateSave] = useState<{
     payload: ClaimFormPayload;
     editingId: string | null;
@@ -502,7 +503,11 @@ export default function App() {
         setIsPickupManifestOpen(false);
         setIsDevProfileModalOpen(false);
         setIsAccountModalOpen(false);
-        setCreditUsageModalState({ isOpen: false, preselectedBrandId: null });
+        setCreditUsageModalState({
+          isOpen: false,
+          preselectedBrandId: null,
+          editingUsage: null,
+        });
         setPendingDuplicateSave(null);
         return;
       }
@@ -1420,19 +1425,42 @@ export default function App() {
     );
   };
 
-  const handleSaveCreditUsage = (payload: Omit<CreditUsage, 'id'>) => {
-    const newUsage: CreditUsage = { id: `cred-${Date.now()}`, ...payload };
-    setCreditUsages((prev) => [newUsage, ...prev]);
-    if (workspaceTarget) {
-      void saveCreditUsageToCloud(workspaceTarget, newUsage, false).catch((err) =>
-        syncErrorToast('Salvar abatimento', err)
+  const handleSaveCreditUsage = (
+    payload: Omit<CreditUsage, 'id'>,
+    editingId?: string | null
+  ) => {
+    if (editingId) {
+      const updatedUsage: CreditUsage = { id: editingId, ...payload };
+      setCreditUsages((prev) =>
+        prev.map((u) => (u.id === editingId ? updatedUsage : u))
+      );
+      if (workspaceTarget) {
+        void saveCreditUsageToCloud(workspaceTarget, updatedUsage, true).catch((err) =>
+          syncErrorToast('Atualizar abatimento', err)
+        );
+      }
+      showToast(
+        `Abatimento de ${formatCurrency(payload.amount)} atualizado com sucesso!`,
+        'success'
+      );
+    } else {
+      const newUsage: CreditUsage = { id: `cred-${Date.now()}`, ...payload };
+      setCreditUsages((prev) => [newUsage, ...prev]);
+      if (workspaceTarget) {
+        void saveCreditUsageToCloud(workspaceTarget, newUsage, false).catch((err) =>
+          syncErrorToast('Salvar abatimento', err)
+        );
+      }
+      showToast(
+        `Abatimento de ${formatCurrency(payload.amount)} registrado na carteira de créditos!`,
+        'success'
       );
     }
-    setCreditUsageModalState({ isOpen: false, preselectedBrandId: null });
-    showToast(
-      `Abatimento de ${formatCurrency(payload.amount)} registrado na carteira de créditos!`,
-      'success'
-    );
+    setCreditUsageModalState({
+      isOpen: false,
+      preselectedBrandId: null,
+      editingUsage: null,
+    });
   };
 
   const handleDeleteCreditUsage = (usageId: string) => {
@@ -2071,6 +2099,14 @@ export default function App() {
               setCreditUsageModalState({
                 isOpen: true,
                 preselectedBrandId: preselectedBrandId || null,
+                editingUsage: null,
+              });
+            }}
+            onEditCreditUsage={(usage) => {
+              setCreditUsageModalState({
+                isOpen: true,
+                preselectedBrandId: usage.brandId,
+                editingUsage: usage,
               });
             }}
             onDeleteCreditUsage={handleDeleteCreditUsage}
@@ -2216,11 +2252,16 @@ export default function App() {
       <CreditUsageModal
         isOpen={creditUsageModalState.isOpen}
         preselectedBrandId={creditUsageModalState.preselectedBrandId}
+        editingUsage={creditUsageModalState.editingUsage}
         brands={brands}
         claims={claims}
         creditUsages={creditUsages}
         onClose={() =>
-          setCreditUsageModalState({ isOpen: false, preselectedBrandId: null })
+          setCreditUsageModalState({
+            isOpen: false,
+            preselectedBrandId: null,
+            editingUsage: null,
+          })
         }
         onSave={handleSaveCreditUsage}
         onNotify={showToast}

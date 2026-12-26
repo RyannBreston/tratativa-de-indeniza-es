@@ -1458,16 +1458,27 @@ export async function leaveTeamWithAuthCode(
     throw err;
   }
 
+  const nextLeaveCode = (() => {
+    let candidate = generateInviteCode();
+    while (candidate === code) {
+      candidate = generateInviteCode();
+    }
+    return candidate;
+  })();
+
+  const memberRef = doc(db, 'teams', safeTeamId, 'members', safeMember);
+  const secRef = doc(db, 'teams', safeTeamId, 'private', 'security');
   try {
-    await deleteDoc(doc(db, 'teams', safeTeamId, 'members', safeMember));
+    const batch = writeBatch(db);
+    batch.delete(memberRef);
+    batch.update(secRef, {
+      leaveAuthCode: nextLeaveCode,
+      updatedAt: serverTimestamp(),
+    });
+    batch.delete(authRef);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `teams/${safeTeamId}/members/${safeMember}`);
-  }
-
-  try {
-    await deleteDoc(authRef);
-  } catch {
-    // Non-critical cleanup; rotating the leave code also invalidates old proofs
   }
 
   await updateUserProfileInCloud(safeMember, { activeTeamId: '' });

@@ -561,10 +561,20 @@ service cloud.firestore {
         allow update: if isValidId(teamId) && docId == 'security' &&
           isVerified() &&
           isValidTeamSecurity(incoming()) &&
-          (isTeamOwner(teamId) || isAdmin()) &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['leaveAuthCode', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['leaveAuthCode', 'updatedAt']) &&
+          (
+            isTeamOwner(teamId) ||
+            isAdmin() ||
+            (
+              isTeamMember(teamId) &&
+              exists(/databases/$(database)/documents/teams/$(teamId)/leaveAuthorizations/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/teams/$(teamId)/leaveAuthorizations/$(request.auth.uid)).data.code == existing().leaveAuthCode &&
+              incoming().leaveAuthCode != existing().leaveAuthCode &&
+              !existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid))
+            )
+          );
 
         allow delete: if isValidId(teamId) && docId == 'security' &&
           isVerified() && (isTeamOwner(teamId) || isAdmin());

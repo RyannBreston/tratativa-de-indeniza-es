@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FileText,
   ShoppingCart,
@@ -8,6 +8,7 @@ import {
   X,
   Plus,
   Lock,
+  Pencil,
 } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../types/indemnity';
 import {
@@ -25,6 +26,7 @@ interface ApprovedTabProps {
   activeClaimId?: string | null;
   onGoToApprovedReport: () => void;
   onOpenCreditUsageModal: (preselectedBrandId?: string) => void;
+  onEditCreditUsage?: (usage: CreditUsage) => void;
   onDeleteCreditUsage: (usageId: string) => void;
   canManageDeletes?: boolean;
   onOpenDetailModal: (claimId: string) => void;
@@ -39,12 +41,14 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
   activeClaimId = null,
   onGoToApprovedReport,
   onOpenCreditUsageModal,
+  onEditCreditUsage,
   onDeleteCreditUsage,
   canManageDeletes = true,
   onOpenDetailModal,
   onSendWhatsApp,
   onPrintBoxLabel,
 }) => {
+  const [onlyWithBalance, setOnlyWithBalance] = useState(false);
   const approvedClaims = useMemo(
     () =>
       claims.filter(
@@ -59,6 +63,30 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
   );
 
   const skuMap = useMemo(() => getSkuRecurrenceMap(claims), [claims]);
+
+  const brandSummaries = useMemo(
+    () =>
+      brands.map((b) => ({
+        brand: b,
+        summary: getBrandCreditSummary(b.id, claims, creditUsages),
+      })),
+    [brands, claims, creditUsages]
+  );
+
+  const walletTotals = useMemo(() => {
+    const totalApproved = brandSummaries.reduce((s, r) => s + r.summary.totalApproved, 0);
+    const totalUsed = brandSummaries.reduce((s, r) => s + r.summary.totalUsed, 0);
+    const availableBalance = totalApproved - totalUsed;
+    return { totalApproved, totalUsed, availableBalance };
+  }, [brandSummaries]);
+
+  const visibleBrandSummaries = useMemo(
+    () =>
+      onlyWithBalance
+        ? brandSummaries.filter((r) => r.summary.availableBalance > 0.01)
+        : brandSummaries,
+    [brandSummaries, onlyWithBalance]
+  );
 
   const paymentMethods = [
     {
@@ -166,14 +194,57 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
           </button>
         </div>
 
+        {brands.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/35 dark:border-white/10">
+            <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+              <div>
+                <span className="text-[10px] font-semibold text-slate-500 block">
+                  Crédito Total Aprovado
+                </span>
+                <span className="font-extrabold text-slate-900 dark:text-white">
+                  {formatCurrency(walletTotals.totalApproved)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-semibold text-slate-500 block">
+                  Total Abatido / PIX
+                </span>
+                <span className="font-extrabold text-indigo-600 dark:text-indigo-400">
+                  {formatCurrency(walletTotals.totalUsed)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 block">
+                  Saldo Livre Geral
+                </span>
+                <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
+                  {formatCurrency(walletTotals.availableBalance)}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOnlyWithBalance((v) => !v)}
+              className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold transition ${
+                onlyWithBalance ? 'ring-2 ring-emerald-500 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' : ''
+              }`}
+            >
+              {onlyWithBalance ? 'Mostrando com saldo' : 'Somente com saldo'}
+            </button>
+          </div>
+        )}
+
         {brands.length === 0 ? (
           <p className="text-xs text-slate-500">
             Cadastre marcas e aprove tratativas para visualizar os saldos de crédito por fabricante.
           </p>
+        ) : visibleBrandSummaries.length === 0 ? (
+          <p className="text-xs text-slate-500 py-3 text-center">
+            Nenhum fabricante possui saldo livre no momento.
+          </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {brands.map((b) => {
-              const summary = getBrandCreditSummary(b.id, claims, creditUsages);
+            {visibleBrandSummaries.map(({ brand: b, summary }) => {
               const usedPct =
                 summary.totalApproved > 0
                   ? Math.min(
@@ -231,18 +302,30 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
                       {summary.usages.map((u) => (
                         <div
                           key={u.id}
-                          className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300"
+                          className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 gap-2"
                         >
                           <span className="truncate">
                             · {u.ref} ({formatDateBR(u.date)})
                           </span>
-                          <span className="font-semibold shrink-0 ml-2 inline-flex items-center gap-1 tabular-nums">
+                          <span className="font-semibold shrink-0 inline-flex items-center gap-1.5 tabular-nums">
                             {formatCurrency(u.amount)}
+                            {onEditCreditUsage && (
+                              <button
+                                type="button"
+                                onClick={() => onEditCreditUsage(u)}
+                                title="Editar abatimento"
+                                aria-label={`Editar abatimento ${u.ref}`}
+                                className="text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
                             {canManageDeletes ? (
                               <button
                                 type="button"
                                 onClick={() => onDeleteCreditUsage(u.id)}
                                 title="Remover abatimento"
+                                aria-label={`Remover abatimento ${u.ref}`}
                                 className="text-rose-500 hover:text-rose-700"
                               >
                                 <X className="w-3 h-3" />

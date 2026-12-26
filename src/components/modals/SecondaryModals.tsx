@@ -549,15 +549,17 @@ export const PickupManifestModal: React.FC<{
 export const CreditUsageModal: React.FC<{
   isOpen: boolean;
   preselectedBrandId: string | null;
+  editingUsage?: CreditUsage | null;
   brands: Brand[];
   claims: Claim[];
   creditUsages: CreditUsage[];
   onClose: () => void;
-  onSave: (payload: Omit<CreditUsage, 'id'>) => void;
+  onSave: (payload: Omit<CreditUsage, 'id'>, editingId?: string | null) => void;
   onNotify: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }> = ({
   isOpen,
   preselectedBrandId,
+  editingUsage = null,
   brands,
   claims,
   creditUsages,
@@ -572,13 +574,22 @@ export const CreditUsageModal: React.FC<{
 
   useEffect(() => {
     if (!isOpen) return;
-    setBrandId(preselectedBrandId || brands[0]?.id || '');
-    setAmount('');
-    setDate(new Date().toISOString().split('T')[0]);
-    setRef('');
-  }, [isOpen, preselectedBrandId, brands]);
+    if (editingUsage) {
+      setBrandId(editingUsage.brandId);
+      setAmount(String(editingUsage.amount ?? ''));
+      setDate(editingUsage.date || new Date().toISOString().split('T')[0]);
+      setRef(editingUsage.ref || '');
+    } else {
+      setBrandId(preselectedBrandId || brands[0]?.id || '');
+      setAmount('');
+      setDate(new Date().toISOString().split('T')[0]);
+      setRef('');
+    }
+  }, [isOpen, preselectedBrandId, editingUsage, brands]);
 
   if (!isOpen) return null;
+
+  const isEditing = Boolean(editingUsage);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -590,12 +601,15 @@ export const CreditUsageModal: React.FC<{
       );
       return;
     }
-    onSave({
-      brandId,
-      amount: parsedAmount,
-      date,
-      ref: ref.trim(),
-    });
+    onSave(
+      {
+        brandId,
+        amount: parsedAmount,
+        date,
+        ref: ref.trim(),
+      },
+      editingUsage?.id || null
+    );
   };
 
   return (
@@ -610,10 +624,16 @@ export const CreditUsageModal: React.FC<{
           <div>
             <h3 className="text-base font-bold flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              <span>Registrar Abatimento / Uso de Crédito</span>
+              <span>
+                {isEditing
+                  ? 'Editar Abatimento / Uso de Crédito'
+                  : 'Registrar Abatimento / Uso de Crédito'}
+              </span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Baixe o crédito aprovado utilizado em um pedido ou boleto
+              {isEditing
+                ? 'Corrija o fabricante, valor, data ou referência deste lançamento'
+                : 'Baixe o crédito aprovado utilizado em um pedido ou boleto'}
             </p>
           </div>
           <button
@@ -697,7 +717,7 @@ export const CreditUsageModal: React.FC<{
               type="submit"
               className="apple-btn-primary px-4 py-2 text-xs font-semibold"
             >
-              Salvar Abatimento
+              {isEditing ? 'Atualizar Abatimento' : 'Salvar Abatimento'}
             </button>
           </div>
         </form>
