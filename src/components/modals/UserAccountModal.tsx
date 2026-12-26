@@ -3,8 +3,12 @@ import {
   Check,
   Cloud,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
+  Lock,
   LogOut,
+  Mail,
   PlusCircle,
   RefreshCw,
   Save,
@@ -16,7 +20,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { TeamInfo, TeamMember, UserProfileData } from '../../types/indemnity';
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  updatePassword,
+} from 'firebase/auth';
+import { auth } from '../../firebase';
+import type { TeamInfo, TeamMember, ToastType, UserProfileData } from '../../types/indemnity';
 
 interface UserAccountModalProps {
   isOpen: boolean;
@@ -26,6 +37,8 @@ interface UserAccountModalProps {
   isSyncingCloud: boolean;
   teamInfo: TeamInfo | null;
   teamMembers: TeamMember[];
+  isAdmin?: boolean;
+  onNotify?: (msg: string, type: ToastType) => void;
   onClose: () => void;
   onSaveProfile: (patch: { displayName: string; storeName: string; roleTitle: string }) => Promise<void>;
   onMigrateLegacyToAccount: () => Promise<void>;
@@ -45,6 +58,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   isSyncingCloud,
   teamInfo,
   teamMembers,
+  isAdmin = true,
+  onNotify,
   onClose,
   onSaveProfile,
   onMigrateLegacyToAccount,
@@ -61,6 +76,17 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   const [roleTitle, setRoleTitle] = useState(userProfile.roleTitle);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Admin password change states
+  const [showPasswordPanel, setShowPasswordPanel] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showPassFields, setShowPassFields] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [resettingMemberUid, setResettingMemberUid] = useState<string | null>(null);
+
   // Team creation / join states
   const [newTeamName, setNewTeamName] = useState('');
   const [migrateToTeam, setMigrateToTeam] = useState(true);
@@ -76,11 +102,123 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setRoleTitle(userProfile.roleTitle);
     setNewTeamName(userProfile.storeName ? `Equipe ${userProfile.storeName}` : 'Equipe da Loja');
     setTeamError(null);
+    setShowPasswordPanel(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setPasswordError(null);
+    setPasswordSuccess(null);
   }, [isOpen, userProfile]);
 
   if (!isOpen) return null;
 
   const isTeamOwner = Boolean(teamInfo && teamInfo.ownerId === userProfile.uid);
+  const canManagePasswords = Boolean(isAdmin || isTeamOwner);
+
+  const mapAuthPasswordError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      return 'Senha atual incorreta. Verifique e tente novamente.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'A nova senha é muito fraca. Use pelo menos 6 caracteres.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.';
+    }
+    if (code === 'auth/requires-recent-login') {
+      return 'Por segurança, saia e entre novamente antes de trocar a senha.';
+    }
+    if (code === 'auth/user-not-found') {
+      return 'E-mail não encontrado no sistema de login.';
+    }
+    return 'Não foi possível concluir a operação de senha agora.';
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+
+    if (!currentPassword) {
+      setPasswordError('Informe sua senha atual.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordError('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('A confirmação não coincide com a nova senha.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError('A nova senha deve ser diferente da senha atual.');
+      return;
+    }
+
+    const activeUser = auth.currentUser;
+    if (!activeUser || !activeUser.email) {
+      setPasswordError('Sessão inválida. Faça login novamente.');
+      return;
+    }
+
+    setPasswordBusy(true);
+    try {
+      const credential = EmailAuthProvider.credential(activeUser.email, currentPassword);
+      await reauthenticateWithCredential(activeUser, credential);
+      await updatePassword(activeUser, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPasswordSuccess('Senha alterada com sucesso!');
+      onNotify?.('Sua senha de administrador foi atualizada com sucesso!', 'success');
+    } catch (err) {
+      setPasswordError(mapAuthPasswordError(err));
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (targetEmail: string, memberUid?: string) => {
+    const cleanEmail = targetEmail.trim();
+    if (!cleanEmail) return;
+    if (memberUid) {
+      setResettingMemberUid(memberUid);
+      setTeamError(null);
+    } else {
+      setPasswordBusy(true);
+      setPasswordError(null);
+      setPasswordSuccess(null);
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      const msg = `Link de redefinição de senha enviado para ${cleanEmail}.`;
+      if (memberUid) {
+        onNotify?.(msg, 'success');
+      } else {
+        setPasswordSuccess(msg);
+        onNotify?.(msg, 'success');
+      }
+    } catch (err) {
+      const msg = mapAuthPasswordError(err);
+      if (memberUid) {
+        setTeamError(msg);
+      } else {
+        setPasswordError(msg);
+      }
+    } finally {
+      if (memberUid) {
+        setResettingMemberUid(null);
+      } else {
+        setPasswordBusy(false);
+      }
+    }
+  };
 
   const initials = (userProfile.displayName || userProfile.email || 'U')
     .split(/\s+/)
@@ -343,6 +481,131 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                 </div>
               </div>
             </form>
+
+            {canManagePasswords && (
+              <div className="pt-3 border-t border-slate-300/40 dark:border-white/10 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPasswordPanel((v) => !v);
+                    setPasswordError(null);
+                    setPasswordSuccess(null);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/8 dark:hover:bg-white/10 border border-slate-300/40 dark:border-white/10 transition text-left"
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                    <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>Trocar Senha (Administrador)</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                    {showPasswordPanel ? 'Ocultar' : 'Abrir'}
+                  </span>
+                </button>
+
+                {showPasswordPanel && (
+                  <form
+                    onSubmit={handleChangeOwnPassword}
+                    className="p-4 rounded-2xl bg-white/55 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3"
+                  >
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Atualize sua senha de acesso informando a senha atual ou envie um link oficial de redefinição para o seu e-mail.
+                    </p>
+
+                    {passwordError && (
+                      <div
+                        role="alert"
+                        className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200"
+                      >
+                        {passwordError}
+                      </div>
+                    )}
+                    {passwordSuccess && (
+                      <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs font-semibold text-emerald-700 dark:text-emerald-200">
+                        {passwordSuccess}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">
+                        Senha atual *
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showPassFields ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="Digite sua senha atual"
+                          autoComplete="current-password"
+                          className="glass-input w-full pl-3 pr-9 py-2 text-xs sm:text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassFields((v) => !v)}
+                          aria-label={showPassFields ? 'Ocultar senhas' : 'Mostrar senhas'}
+                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 absolute right-1.5 top-1/2 -translate-y-1/2"
+                        >
+                          {showPassFields ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">
+                          Nova senha *
+                        </label>
+                        <input
+                          type={showPassFields ? 'text' : 'password'}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Mín. 6 caracteres"
+                          autoComplete="new-password"
+                          className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">
+                          Confirmar nova senha *
+                        </label>
+                        <input
+                          type={showPassFields ? 'text' : 'password'}
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                          placeholder="Repita a nova senha"
+                          autoComplete="new-password"
+                          className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={passwordBusy}
+                        onClick={() => void handleSendPasswordReset(userProfile.email)}
+                        className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Enviar link por e-mail</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={passwordBusy}
+                        className="apple-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>{passwordBusy ? 'Alterando...' : 'Atualizar Senha'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className="space-y-4">
@@ -441,23 +704,37 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                             {m.email} · {m.role === 'owner' ? 'Administrador' : 'Colaborador'}
                           </p>
                         </div>
-                        {isTeamOwner && m.uid !== userProfile.uid && (
-                          <button
-                            type="button"
-                            disabled={teamBusy}
-                            onClick={async () => {
-                              setTeamBusy(true);
-                              try {
-                                await onRemoveTeamMember(m.uid);
-                              } finally {
-                                setTeamBusy(false);
-                              }
-                            }}
-                            title="Remover acesso deste colaborador"
-                            className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        {canManagePasswords && m.uid !== userProfile.uid && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={teamBusy || resettingMemberUid === m.uid}
+                              onClick={() => void handleSendPasswordReset(m.email, m.uid)}
+                              title={`Enviar link de troca de senha para ${m.email}`}
+                              aria-label={`Enviar link de troca de senha para ${m.displayName}`}
+                              className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/12 transition-colors disabled:opacity-50"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            {isTeamOwner && (
+                              <button
+                                type="button"
+                                disabled={teamBusy}
+                                onClick={async () => {
+                                  setTeamBusy(true);
+                                  try {
+                                    await onRemoveTeamMember(m.uid);
+                                  } finally {
+                                    setTeamBusy(false);
+                                  }
+                                }}
+                                title="Remover acesso deste colaborador"
+                                className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     ))}

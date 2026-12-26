@@ -2174,6 +2174,8 @@ export default function App() {
         isSyncingCloud={isSyncingCloud}
         teamInfo={teamInfo}
         teamMembers={teamMembers}
+        isAdmin={canDeleteClaimsDirectly}
+        onNotify={showToast}
         onClose={() => setIsAccountModalOpen(false)}
         onSaveProfile={handleSaveUserProfile}
         onMigrateLegacyToAccount={handleMigrateLegacyToAccount}
