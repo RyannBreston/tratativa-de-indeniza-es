@@ -565,7 +565,7 @@ export function subscribeTeamWorkspace(
           displayName: String(raw.displayName || 'Membro'),
           email: String(raw.email || ''),
           photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
-          role: raw.role === 'owner' ? 'owner' : 'member',
+          role: raw.role === 'owner' ? 'owner' : raw.role === 'admin' ? 'admin' : 'member',
         };
       });
       callbacks.onMembers(members);
@@ -1223,7 +1223,7 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
           displayName: String(raw.displayName || 'Membro'),
           email: String(raw.email || ''),
           photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
-          role: raw.role === 'owner' ? 'owner' : 'member',
+          role: raw.role === 'owner' ? 'owner' : raw.role === 'admin' ? 'admin' : 'member',
         };
       }),
     };
@@ -1267,6 +1267,24 @@ export async function regenerateTeamInviteCode(
   }
 
   return newCode;
+}
+
+export async function updateTeamMemberRole(
+  teamId: string,
+  memberUid: string,
+  role: 'admin' | 'member'
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeMemberUid = sanitizeId(memberUid, 'user');
+  const path = `teams/${safeTeamId}/members/${safeMemberUid}`;
+  try {
+    await updateDoc(doc(db, 'teams', safeTeamId, 'members', safeMemberUid), {
+      role,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function removeTeamMember(

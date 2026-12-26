@@ -54,6 +54,15 @@ service cloud.firestore {
         get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
     }
 
+    function isTeamAdmin(teamId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)) &&
+        (
+          get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'admin' ||
+          get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'owner'
+        );
+    }
+
     // Validation Blueprints
     function isValidTimelineList(listVal) {
       return listVal is list &&
@@ -243,7 +252,7 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
-        data.role is string && (data.role == 'owner' || data.role == 'member') &&
+        data.role is string && (data.role == 'owner' || data.role == 'admin' || data.role == 'member') &&
         (!('inviteCode' in data) || isValidInviteCode(data.inviteCode)) &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
@@ -559,6 +568,12 @@ service cloud.firestore {
               isTeamMember(teamId) &&
               incoming().role == existing().role &&
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
+            ) ||
+            (
+              isTeamOwner(teamId) &&
+              existing().role != 'owner' &&
+              (incoming().role == 'admin' || incoming().role == 'member') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
             )
           );
 
@@ -595,7 +610,7 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidId(teamId) && isValidId(brandId) &&
-          isVerified() && (isTeamOwner(teamId) || isAdmin());
+          isVerified() && (isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin());
       }
 
       match /claims/{claimId} {
@@ -625,7 +640,7 @@ service cloud.firestore {
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
             (
-              (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isAdmin()) &&
+              (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin()) &&
               (
                 incoming().brandId == existing().brandId ||
                 exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
@@ -656,6 +671,7 @@ service cloud.firestore {
                   incoming().deleteRequested == false &&
                   (
                     isTeamOwner(teamId) ||
+                    isTeamAdmin(teamId) ||
                     isAdmin() ||
                     existing().get('deleteRequestedByUid', '') == request.auth.uid
                   )
@@ -665,7 +681,7 @@ service cloud.firestore {
           );
 
         allow delete: if isValidId(teamId) && isValidId(claimId) &&
-          isVerified() && (isTeamOwner(teamId) || isAdmin());
+          isVerified() && (isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin());
       }
 
       match /attachments/{attachmentId} {
@@ -730,7 +746,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['brandId', 'amount', 'date', 'ref', 'updatedAt']);
 
         allow delete: if isValidId(teamId) && isValidId(usageId) &&
-          isVerified() && (isTeamOwner(teamId) || isAdmin());
+          isVerified() && (isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin());
       }
     }
   }

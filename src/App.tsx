@@ -58,6 +58,7 @@ import {
   updateClaimStatusInCloud,
   requestClaimDeletionInCloud,
   clearClaimDeletionRequestInCloud,
+  updateTeamMemberRole,
   updateTeamStoresInCloud,
   updateUserProfileInCloud,
   type AttachmentSyncResult,
@@ -571,11 +572,15 @@ export default function App() {
   const canDeleteClaimsDirectly = useMemo(() => {
     if (!teamInfo) return true;
     if (!firebaseUser) return false;
+    const isDelegatedAdmin = teamMembers.some(
+      (m) => m.uid === firebaseUser.uid && (m.role === 'admin' || m.role === 'owner')
+    );
     return (
       teamInfo.ownerId === firebaseUser.uid ||
+      isDelegatedAdmin ||
       firebaseUser.email === 'supermodadiasdavila@gmail.com'
     );
-  }, [teamInfo, firebaseUser]);
+  }, [teamInfo, teamMembers, firebaseUser]);
 
   const pendingDeleteRequestsCount = useMemo(
     () => claims.filter((c) => c.deleteRequested === true).length,
@@ -1793,6 +1798,25 @@ export default function App() {
     }
   };
 
+  const handleUpdateTeamMemberRole = async (
+    memberUid: string,
+    role: 'admin' | 'member'
+  ) => {
+    if (!firebaseUser || !teamInfo) return;
+    const targetMember = teamMembers.find((m) => m.uid === memberUid);
+    if (!targetMember || targetMember.role === 'owner') return;
+    await updateTeamMemberRole(teamInfo.id, memberUid, role);
+    setTeamMembers((prev) =>
+      prev.map((m) => (m.uid === memberUid ? { ...m, role } : m))
+    );
+    showToast(
+      role === 'admin'
+        ? `${targetMember.displayName} agora é administrador da equipe!`
+        : `Permissão de administrador removida de ${targetMember.displayName}.`,
+      'success'
+    );
+  };
+
   const handleRemoveTeamMember = async (memberUid: string) => {
     if (!firebaseUser || !teamInfo) return;
     await removeTeamMember(teamInfo.id, memberUid, firebaseUser.uid);
@@ -2186,6 +2210,7 @@ export default function App() {
         onCreateTeam={handleCreateTeam}
         onJoinTeam={handleJoinTeam}
         onRegenerateInviteCode={handleRegenerateInviteCode}
+        onUpdateMemberRole={handleUpdateTeamMemberRole}
         onRemoveTeamMember={handleRemoveTeamMember}
         onSwitchToPersonal={handleSwitchToPersonal}
         onSignOut={handleSignOutUser}

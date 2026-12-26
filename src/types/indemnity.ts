@@ -113,7 +113,7 @@ export interface TeamMember {
   displayName: string;
   email: string;
   photoUrl?: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'admin' | 'member';
 }
 
 export interface TeamInfo {

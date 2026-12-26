@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
+  ShieldOff,
+  ShieldPlus,
   Store,
   Trash2,
   User as UserIcon,
@@ -45,6 +47,7 @@ interface UserAccountModalProps {
   onCreateTeam: (teamName: string, migrateCurrent: boolean) => Promise<void>;
   onJoinTeam: (inviteCode: string) => Promise<void>;
   onRegenerateInviteCode: () => Promise<void>;
+  onUpdateMemberRole?: (memberUid: string, role: 'admin' | 'member') => Promise<void>;
   onRemoveTeamMember: (memberUid: string) => Promise<void>;
   onSwitchToPersonal: () => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -66,6 +69,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   onCreateTeam,
   onJoinTeam,
   onRegenerateInviteCode,
+  onUpdateMemberRole,
   onRemoveTeamMember,
   onSwitchToPersonal,
   onSignOut,
@@ -113,6 +117,12 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   if (!isOpen) return null;
 
   const isTeamOwner = Boolean(teamInfo && teamInfo.ownerId === userProfile.uid);
+  const currentTeamMember = teamMembers.find((m) => m.uid === userProfile.uid);
+  const currentTeamRoleLabel = isTeamOwner
+    ? 'Proprietário (ADM)'
+    : currentTeamMember?.role === 'admin'
+    ? 'Administrador'
+    : 'Colaborador';
   const canManagePasswords = Boolean(isAdmin || isTeamOwner);
 
   const mapAuthPasswordError = (err: unknown): string => {
@@ -631,7 +641,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                       </p>
                     </div>
                     <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
-                      {isTeamOwner ? 'Administrador' : 'Membro'}
+                      {currentTeamRoleLabel}
                     </span>
                   </div>
 
@@ -690,54 +700,113 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                     Membros com Acesso ({teamMembers.length})
                   </h4>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    {teamMembers.map((m) => (
-                      <div
-                        key={m.uid}
-                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {m.displayName}
-                            {m.uid === userProfile.uid ? ' (Você)' : ''}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {m.email} · {m.role === 'owner' ? 'Administrador' : 'Colaborador'}
-                          </p>
-                        </div>
-                        {canManagePasswords && m.uid !== userProfile.uid && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              disabled={teamBusy || resettingMemberUid === m.uid}
-                              onClick={() => void handleSendPasswordReset(m.email, m.uid)}
-                              title={`Enviar link de troca de senha para ${m.email}`}
-                              aria-label={`Enviar link de troca de senha para ${m.displayName}`}
-                              className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/12 transition-colors disabled:opacity-50"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                            </button>
-                            {isTeamOwner && (
+                    {teamMembers.map((m) => {
+                      const memberRoleLabel =
+                        m.role === 'owner'
+                          ? 'Proprietário (ADM)'
+                          : m.role === 'admin'
+                          ? 'Administrador'
+                          : 'Colaborador';
+                      const canToggleRole =
+                        isTeamOwner &&
+                        Boolean(onUpdateMemberRole) &&
+                        m.uid !== userProfile.uid &&
+                        m.role !== 'owner';
+                      const nextRole: 'admin' | 'member' =
+                        m.role === 'admin' ? 'member' : 'admin';
+
+                      return (
+                        <div
+                          key={m.uid}
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {m.displayName}
+                              {m.uid === userProfile.uid ? ' (Você)' : ''}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {m.email} · {memberRoleLabel}
+                            </p>
+                          </div>
+                          {canManagePasswords && m.uid !== userProfile.uid && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              {canToggleRole && onUpdateMemberRole && (
+                                <button
+                                  type="button"
+                                  disabled={teamBusy}
+                                  onClick={async () => {
+                                    setTeamBusy(true);
+                                    setTeamError(null);
+                                    try {
+                                      await onUpdateMemberRole(m.uid, nextRole);
+                                    } catch (err) {
+                                      setTeamError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Não foi possível alterar a permissão deste membro.'
+                                      );
+                                    } finally {
+                                      setTeamBusy(false);
+                                    }
+                                  }}
+                                  title={
+                                    m.role === 'admin'
+                                      ? `Remover permissão de administrador de ${m.displayName}`
+                                      : `Promover ${m.displayName} a administrador da equipe`
+                                  }
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                                    m.role === 'admin'
+                                      ? 'text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/30'
+                                      : 'text-indigo-700 dark:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-400/30'
+                                  }`}
+                                >
+                                  {m.role === 'admin' ? (
+                                    <>
+                                      <ShieldOff className="w-3 h-3" />
+                                      <span>Remover ADM</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ShieldPlus className="w-3 h-3" />
+                                      <span>Dar ADM</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                disabled={teamBusy}
-                                onClick={async () => {
-                                  setTeamBusy(true);
-                                  try {
-                                    await onRemoveTeamMember(m.uid);
-                                  } finally {
-                                    setTeamBusy(false);
-                                  }
-                                }}
-                                title="Remover acesso deste colaborador"
-                                className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
+                                disabled={teamBusy || resettingMemberUid === m.uid}
+                                onClick={() => void handleSendPasswordReset(m.email, m.uid)}
+                                title={`Enviar link de troca de senha para ${m.email}`}
+                                aria-label={`Enviar link de troca de senha para ${m.displayName}`}
+                                className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/12 transition-colors disabled:opacity-50"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <KeyRound className="w-3.5 h-3.5" />
                               </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                              {isTeamOwner && (
+                                <button
+                                  type="button"
+                                  disabled={teamBusy}
+                                  onClick={async () => {
+                                    setTeamBusy(true);
+                                    try {
+                                      await onRemoveTeamMember(m.uid);
+                                    } finally {
+                                      setTeamBusy(false);
+                                    }
+                                  }}
+                                  title="Remover acesso deste colaborador"
+                                  className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
