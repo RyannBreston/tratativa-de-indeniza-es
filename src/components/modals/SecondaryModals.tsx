@@ -322,7 +322,9 @@ export const PickupManifestModal: React.FC<{
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [autoUpdateStatus, setAutoUpdateStatus] = useState(true);
 
-  const eligibleClaims = claims.filter((c) => c.status !== 'Recusada');
+  const eligibleClaims = claims.filter(
+    (c) => c.status !== 'Recusada' && c.status !== 'Descarte'
+  );
 
   useEffect(() => {
     if (!isOpen) return;

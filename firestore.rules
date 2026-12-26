@@ -128,7 +128,8 @@ service cloud.firestore {
         status == 'Aprovada' ||
         status == 'Pendente' ||
         status == 'Paga / Creditada' ||
-        status == 'Recusada'
+        status == 'Recusada' ||
+        status == 'Descarte'
       );
     }
 

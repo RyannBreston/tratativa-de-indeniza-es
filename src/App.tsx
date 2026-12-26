@@ -1686,7 +1686,11 @@ export default function App() {
             }}
             onOpenDetailModal={(id) => setDetailClaimId(id)}
             onOpenPickupManifestModal={() => {
-              if (claims.filter((c) => c.status !== 'Recusada').length === 0) {
+              if (
+                claims.filter(
+                  (c) => c.status !== 'Recusada' && c.status !== 'Descarte'
+                ).length === 0
+              ) {
                 showToast(
                   'Cadastre pelo menos uma tratativa antes de gerar o romaneio de coleta.',
                   'warning'

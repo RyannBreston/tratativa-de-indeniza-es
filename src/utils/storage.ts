@@ -288,7 +288,8 @@ export function getClaimSlaInfo(claim: Claim, brand: Brand): ClaimSlaInfo {
   if (
     claim.status === 'Aprovada' ||
     claim.status === 'Paga / Creditada' ||
-    claim.status === 'Recusada'
+    claim.status === 'Recusada' ||
+    claim.status === 'Descarte'
   ) {
     return {
       isOverdue: false,

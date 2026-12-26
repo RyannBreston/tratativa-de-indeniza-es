@@ -226,7 +226,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["Em Análise", "Aprovada", "Pendente", "Paga / Creditada", "Recusada"]
+          "enum": ["Em Análise", "Aprovada", "Pendente", "Paga / Creditada", "Recusada", "Descarte"]
         },
         "physicalStatus": {
           "type": "string",

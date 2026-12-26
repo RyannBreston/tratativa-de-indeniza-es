@@ -12,6 +12,7 @@ import {
   Globe,
   XCircle,
   Search,
+  Trash2,
 } from 'lucide-react';
 import type { ClaimStatus } from '../types/indemnity';
 import type { ClaimSlaInfo } from '../utils/storage';
@@ -51,6 +52,13 @@ export const StatusBadge: React.FC<{ status: ClaimStatus | string }> = ({ status
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-400/30 whitespace-nowrap">
           <XCircle className="w-3.5 h-3.5 shrink-0" />
           <span>Recusada</span>
+        </span>
+      );
+    case 'Descarte':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-slate-500/15 text-slate-700 dark:text-slate-300 border border-slate-400/30 whitespace-nowrap">
+          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Descarte</span>
         </span>
       );
     default:

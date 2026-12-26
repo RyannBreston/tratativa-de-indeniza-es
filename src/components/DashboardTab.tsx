@@ -370,7 +370,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       targetStatus: 'Paga / Creditada',
       accent: 'border-sky-400/40 bg-sky-500/8',
       badgeColor: 'bg-sky-500/20 text-sky-800 dark:text-sky-300',
-      filter: (c) => c.status === 'Paga / Creditada' || c.status === 'Recusada',
+      filter: (c) =>
+        c.status === 'Paga / Creditada' ||
+        c.status === 'Recusada' ||
+        c.status === 'Descarte',
     },
   ];
 
@@ -622,6 +625,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <option value="Pendente">Pendentes</option>
               <option value="Paga / Creditada">Pagas / Creditadas</option>
               <option value="Recusada">Recusadas</option>
+              <option value="Descarte">Descarte</option>
             </select>
 
             <select

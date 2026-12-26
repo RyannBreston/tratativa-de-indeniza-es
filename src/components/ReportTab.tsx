@@ -249,6 +249,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
               <option value="Em Análise">Em Análise</option>
               <option value="Pendente">Pendentes</option>
               <option value="Recusada">Recusadas</option>
+              <option value="Descarte">Descarte</option>
             </select>
           </div>
 

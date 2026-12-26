@@ -8,7 +8,8 @@ export type ClaimStatus =
   | 'Aprovada'
   | 'Pendente'
   | 'Paga / Creditada'
-  | 'Recusada';
+  | 'Recusada'
+  | 'Descarte';
 
 export type PaymentMethod =
   | 'Aguardando definição'
@@ -168,6 +169,7 @@ export const CLAIM_STATUSES: ClaimStatus[] = [
   'Pendente',
   'Paga / Creditada',
   'Recusada',
+  'Descarte',
 ];
 
 export const PAYMENT_METHODS: PaymentMethod[] = [
