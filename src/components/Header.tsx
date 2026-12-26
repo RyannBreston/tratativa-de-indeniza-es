@@ -45,7 +45,6 @@ export const Header: React.FC<HeaderProps> = ({
       countTone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
     },
     { id: 'report', label: 'Relatório' },
-    { id: 'deploy', label: 'Publicar' },
   ];
 
   const firstName = (userProfile.displayName || userProfile.email || 'Conta')

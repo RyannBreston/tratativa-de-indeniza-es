@@ -144,6 +144,21 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
           </div>
         </div>
 
+        {/* Pending Delete Request Banner */}
+        {claim.deleteRequested && (
+          <div className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-[11px] font-bold text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 truncate">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Exclusão solicitada</span>
+            </span>
+            {claim.deleteRequestedByName && (
+              <span className="text-[10px] font-semibold opacity-80 shrink-0 truncate max-w-[110px]">
+                {claim.deleteRequestedByName}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Lot Alert Banner */}
         {lotCount >= 3 && (
           <div className="px-2.5 py-1.5 rounded-xl bg-orange-500/15 border border-orange-400/35 text-[11px] font-bold text-orange-800 dark:text-orange-200 flex items-center justify-between gap-2 transition-colors duration-200 group-hover:bg-orange-500/20">

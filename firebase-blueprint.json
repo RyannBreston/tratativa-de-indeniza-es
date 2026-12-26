@@ -267,6 +267,26 @@
           "type": "array",
           "description": "Bounded timeline history (max 30 entries) synced across devices."
         },
+        "deleteRequested": {
+          "type": "boolean",
+          "description": "Whether a non-admin team member requested deletion pending admin authorization."
+        },
+        "deleteRequestReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deleteRequestedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deleteRequestedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deleteRequestedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

@@ -1,4 +1,4 @@
-export type TabId = 'dashboard' | 'approved' | 'brands' | 'report' | 'deploy';
+export type TabId = 'dashboard' | 'approved' | 'brands' | 'report';
 export type ViewMode = 'grid' | 'kanban';
 export type ThemeMode = 'light' | 'dark';
 
@@ -84,6 +84,11 @@ export interface Claim {
   photos: ClaimPhoto[];
   timeline: TimelineEntry[];
   updatedByName?: string;
+  deleteRequested?: boolean;
+  deleteRequestReason?: string;
+  deleteRequestedByUid?: string;
+  deleteRequestedByName?: string;
+  deleteRequestedAt?: string;
 }
 
 export interface CreditUsage {

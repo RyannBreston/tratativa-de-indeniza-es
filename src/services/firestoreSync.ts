@@ -265,6 +265,15 @@ function mapDocToClaim(id: string, raw: DocumentData): Claim {
             },
           ],
     updatedByName: typeof raw.updatedByName === 'string' ? raw.updatedByName : undefined,
+    deleteRequested: raw.deleteRequested === true,
+    deleteRequestReason:
+      typeof raw.deleteRequestReason === 'string' ? raw.deleteRequestReason : '',
+    deleteRequestedByUid:
+      typeof raw.deleteRequestedByUid === 'string' ? raw.deleteRequestedByUid : '',
+    deleteRequestedByName:
+      typeof raw.deleteRequestedByName === 'string' ? raw.deleteRequestedByName : '',
+    deleteRequestedAt:
+      typeof raw.deleteRequestedAt === 'string' ? raw.deleteRequestedAt : '',
   };
 }
 
@@ -804,6 +813,66 @@ export async function updateClaimStatusInCloud(
   if (timeline) {
     patch.timeline = clampTimeline(timeline);
   }
+  if (updatedByName) {
+    patch.updatedByName = clampStr(updatedByName, 80);
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function requestClaimDeletionInCloud(
+  target: WorkspaceTarget,
+  claimId: string,
+  reason: string,
+  requestedByUid: string,
+  requestedByName: string,
+  requestedAt: string,
+  timeline: TimelineEntry[],
+  updatedByName?: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    deleteRequested: true,
+    deleteRequestReason: clampStr(reason, 300),
+    deleteRequestedByUid: clampStr(requestedByUid, 128),
+    deleteRequestedByName: clampStr(requestedByName, 80),
+    deleteRequestedAt: clampStr(requestedAt, 40),
+    timeline: clampTimeline(timeline),
+    updatedAt: serverTimestamp(),
+  };
+  if (updatedByName) {
+    patch.updatedByName = clampStr(updatedByName, 80);
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function clearClaimDeletionRequestInCloud(
+  target: WorkspaceTarget,
+  claimId: string,
+  timeline: TimelineEntry[],
+  updatedByName?: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    deleteRequested: false,
+    deleteRequestReason: '',
+    deleteRequestedByUid: '',
+    deleteRequestedByName: '',
+    deleteRequestedAt: '',
+    timeline: clampTimeline(timeline),
+    updatedAt: serverTimestamp(),
+  };
   if (updatedByName) {
     patch.updatedByName = clampStr(updatedByName, 80);
   }

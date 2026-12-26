@@ -3,6 +3,7 @@ import {
   X,
   MessageCircle,
   Copy,
+  CopyPlus,
   Receipt,
   Printer,
   FileText,
@@ -12,8 +13,10 @@ import {
   CheckCircle2,
   Camera,
   ImagePlus,
+  Trash2,
 } from 'lucide-react';
 import {
+  CLAIM_STATUSES,
   PAYMENT_METHODS,
   type Brand,
   type Claim,
@@ -39,7 +42,12 @@ interface ClaimDetailModalProps {
   allClaims: Claim[];
   onClose: () => void;
   onEdit: (claimId: string) => void;
+  onDuplicate: (claimId: string) => void;
   onDelete: (claimId: string) => void;
+  canDeleteDirectly: boolean;
+  currentUserUid?: string;
+  onRequestDelete: (claimId: string, reason: string) => void;
+  onClearDeleteRequest: (claimId: string, isAdminReject: boolean) => void;
   onQuickStatusChange: (claimId: string, status: ClaimStatus) => void;
   onQuickPaymentChange: (claimId: string, paymentMethod: string) => void;
   onAttachNfd: (claimId: string, nfdFile: NfdFile, nfdNumber?: string) => void;
@@ -63,7 +71,12 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   allClaims,
   onClose,
   onEdit,
+  onDuplicate,
   onDelete,
+  canDeleteDirectly,
+  currentUserUid = '',
+  onRequestDelete,
+  onClearDeleteRequest,
   onQuickStatusChange,
   onQuickPaymentChange,
   onAttachNfd,
@@ -81,6 +94,8 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   onNotify,
 }) => {
   const [timelineNote, setTimelineNote] = useState('');
+  const [isDeleteRequestFormOpen, setIsDeleteRequestFormOpen] = useState(false);
+  const [deleteReasonInput, setDeleteReasonInput] = useState('');
 
   if (!claim) return null;
 
@@ -230,6 +245,59 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {claim.deleteRequested && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-400/40 text-xs text-rose-900 dark:text-rose-100 space-y-2.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    Solicitação de exclusão pendente de autorização do administrador
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    Solicitado por{' '}
+                    <strong>{claim.deleteRequestedByName || 'Membro da equipe'}</strong>
+                    {claim.deleteRequestedAt ? ` em ${claim.deleteRequestedAt}` : ''}
+                    {claim.deleteRequestReason ? ` · Motivo: "${claim.deleteRequestReason}"` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {canDeleteDirectly ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onClearDeleteRequest(claim.id, true)}
+                      className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold"
+                    >
+                      Recusar Solicitação
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(claim.id)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Autorizar e Excluir</span>
+                    </button>
+                  </>
+                ) : (
+                  currentUserUid &&
+                  claim.deleteRequestedByUid === currentUserUid && (
+                    <button
+                      type="button"
+                      onClick={() => onClearDeleteRequest(claim.id, false)}
+                      className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold"
+                    >
+                      Cancelar Solicitação
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {lotCount >= 3 && (
           <div className="p-3 rounded-2xl bg-orange-500/15 border border-orange-400/35 text-xs font-bold text-orange-800 dark:text-orange-200 flex items-center gap-2">
@@ -632,29 +700,131 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
           </div>
         </div>
 
+        {/* Inline Delete Request Form for Non-Admin Members */}
+        {!canDeleteDirectly && isDeleteRequestFormOpen && !claim.deleteRequested && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/8 border border-rose-400/30 space-y-2.5">
+            <div className="space-y-1">
+              <label
+                htmlFor="deleteRequestReasonInput"
+                className="block text-xs font-bold text-rose-800 dark:text-rose-200"
+              >
+                Motivo da solicitação de exclusão
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Somente o administrador da equipe pode concluir a exclusão. Descreva o motivo para agilizar a autorização.
+              </p>
+            </div>
+            <input
+              id="deleteRequestReasonInput"
+              type="text"
+              value={deleteReasonInput}
+              onChange={(e) => setDeleteReasonInput(e.target.value)}
+              placeholder="Ex: Tratativa duplicada, erro no lançamento..."
+              maxLength={300}
+              className="glass-input w-full px-3 py-2 text-xs"
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDeleteRequestFormOpen(false);
+                  setDeleteReasonInput('');
+                }}
+                className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onRequestDelete(claim.id, deleteReasonInput.trim());
+                  setIsDeleteRequestFormOpen(false);
+                  setDeleteReasonInput('');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Enviar Solicitação</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-300/40 dark:border-white/10">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onEdit(claim.id);
               }}
-              className="apple-btn-secondary px-4 py-2 text-xs font-semibold"
+              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold"
             >
               Editar Dados
             </button>
             <button
               type="button"
-              onClick={() => onDelete(claim.id)}
-              className="apple-btn-secondary px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400"
+              onClick={() => {
+                onClose();
+                onDuplicate(claim.id);
+              }}
+              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1.5"
             >
-              Excluir
+              <CopyPlus className="w-3.5 h-3.5" />
+              <span>Duplicar</span>
             </button>
+            {canDeleteDirectly ? (
+              <button
+                type="button"
+                onClick={() => onDelete(claim.id)}
+                className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400"
+              >
+                Excluir
+              </button>
+            ) : claim.deleteRequested ? (
+              <span className="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-400/30 inline-flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Aguardando ADM</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsDeleteRequestFormOpen((v) => !v)}
+                className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Solicitar Exclusão</span>
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="detailQuickStatusSelect"
+                className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap"
+              >
+                Status:
+              </label>
+              <select
+                id="detailQuickStatusSelect"
+                value={claim.status}
+                onChange={(e) => {
+                  const next = e.target.value as ClaimStatus;
+                  if (next !== claim.status) {
+                    onQuickStatusChange(claim.id, next);
+                  }
+                }}
+                className="glass-input px-2.5 py-1.5 text-xs font-semibold"
+              >
+                {CLAIM_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
             {claim.status !== 'Aprovada' && claim.status !== 'Paga / Creditada' ? (
               <button
                 type="button"

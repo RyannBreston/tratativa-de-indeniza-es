@@ -8,6 +8,7 @@ import {
   getClaimSlaInfo,
 } from '../utils/storage';
 import { StatusBadge } from './Badges';
+import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 
 interface ReportTabProps {
   brands: Brand[];
@@ -352,6 +353,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Recovery vs Loss Comparison */}
+        <RecoveryVsLossCard claims={filteredList} compact />
 
         {/* Payment Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

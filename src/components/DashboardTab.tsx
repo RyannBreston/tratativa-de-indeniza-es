@@ -16,7 +16,13 @@ import {
   CheckSquare,
   Eye,
 } from 'lucide-react';
-import type { Brand, Claim, ClaimStatus, ViewMode } from '../types/indemnity';
+import {
+  CLAIM_STATUSES,
+  type Brand,
+  type Claim,
+  type ClaimStatus,
+  type ViewMode,
+} from '../types/indemnity';
 import {
   formatCurrency,
   getBrandById,
@@ -26,6 +32,7 @@ import {
 } from '../utils/storage';
 import { ClaimCard } from './ClaimCard';
 import { SlaBadge } from './Badges';
+import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 
 interface DashboardTabProps {
   brands: Brand[];
@@ -50,6 +57,7 @@ interface DashboardTabProps {
   onSendWhatsApp: (claimId: string) => void;
   onPrintBoxLabel: (claimId: string) => void;
   onKanbanStatusDrop: (claimId: string, targetStatus: ClaimStatus) => void;
+  onBulkStatusChange: (claimIds: string[], targetStatus: ClaimStatus) => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -75,14 +83,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onSendWhatsApp,
   onPrintBoxLabel,
   onKanbanStatusDrop,
+  onBulkStatusChange,
 }) => {
   const [defectRankBrandId, setDefectRankBrandId] = useState<string>('ALL');
   const [filterSlaOverdueOnly, setFilterSlaOverdueOnly] = useState(false);
   const [filterNoNfdOnly, setFilterNoNfdOnly] = useState(false);
   const [filterNoPaymentOnly, setFilterNoPaymentOnly] = useState(false);
   const [filterLotAlertOnly, setFilterLotAlertOnly] = useState(false);
+  const [filterDeleteRequestedOnly, setFilterDeleteRequestedOnly] = useState(false);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
+  const [bulkStatusTarget, setBulkStatusTarget] = useState<ClaimStatus>('Paga / Creditada');
 
   const existingClaimIdSet = useMemo(
     () => new Set(claims.map((c) => c.id)),
@@ -193,8 +204,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     const lotAlertCount = claims.filter(
       (c) => getClaimLotAlertCount(c, skuMap) >= 3
     ).length;
+    const deleteRequestCount = claims.filter(
+      (c) => c.deleteRequested === true
+    ).length;
 
-    return { overdueCount, noNfdCount, noPaymentCount, lotAlertCount };
+    return { overdueCount, noNfdCount, noPaymentCount, lotAlertCount, deleteRequestCount };
   }, [brands, claims, skuMap]);
 
   // Brand Distribution Chart Data
@@ -279,6 +293,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           !filterNoPaymentOnly ||
           (isApprovedOrPaid && payMethod === 'Aguardando definição');
         const matchesLot = !filterLotAlertOnly || lotCount >= 3;
+        const matchesDeleteReq =
+          !filterDeleteRequestedOnly || c.deleteRequested === true;
 
         return (
           matchesSearch &&
@@ -289,7 +305,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           matchesSla &&
           matchesNoNfd &&
           matchesNoPayment &&
-          matchesLot
+          matchesLot &&
+          matchesDeleteReq
         );
       })
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -305,6 +322,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     filterNoNfdOnly,
     filterNoPaymentOnly,
     filterLotAlertOnly,
+    filterDeleteRequestedOnly,
     skuMap,
   ]);
 
@@ -317,7 +335,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     filterSlaOverdueOnly ||
     filterNoNfdOnly ||
     filterNoPaymentOnly ||
-    filterLotAlertOnly;
+    filterLotAlertOnly ||
+    filterDeleteRequestedOnly;
 
   const clearAllFilters = () => {
     onSearchQueryChange('');
@@ -329,6 +348,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     setFilterNoNfdOnly(false);
     setFilterNoPaymentOnly(false);
     setFilterLotAlertOnly(false);
+    setFilterDeleteRequestedOnly(false);
   };
 
   const kanbanColumns: Array<{
@@ -370,10 +390,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       targetStatus: 'Paga / Creditada',
       accent: 'border-sky-400/40 bg-sky-500/8',
       badgeColor: 'bg-sky-500/20 text-sky-800 dark:text-sky-300',
-      filter: (c) =>
-        c.status === 'Paga / Creditada' ||
-        c.status === 'Recusada' ||
-        c.status === 'Descarte',
+      filter: (c) => c.status === 'Paga / Creditada',
+    },
+    {
+      id: 'col-closed-loss',
+      title: '5. Recusada / Descarte',
+      targetStatus: 'Descarte',
+      accent: 'border-rose-400/40 bg-rose-500/8',
+      badgeColor: 'bg-rose-500/20 text-rose-800 dark:text-rose-300',
+      filter: (c) => c.status === 'Recusada' || c.status === 'Descarte',
     },
   ];
 
@@ -436,6 +461,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         ))}
       </div>
+
+      {/* Recovery vs Loss Comparison Card */}
+      <RecoveryVsLossCard claims={claims} />
 
       {/* Analytical Overview Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
@@ -704,6 +732,22 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 {alertCounters.lotAlertCount}
               </span>
             </button>
+
+            {(alertCounters.deleteRequestCount > 0 || filterDeleteRequestedOnly) && (
+              <button
+                type="button"
+                onClick={() => setFilterDeleteRequestedOnly((v) => !v)}
+                className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap text-rose-700 dark:text-rose-300 ${
+                  filterDeleteRequestedOnly ? 'ring-2 ring-rose-500 bg-rose-500/15' : ''
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span>Exclusões Solicitadas</span>
+                <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 tabular-nums">
+                  {alertCounters.deleteRequestCount}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -781,11 +825,35 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <select
+                value={bulkStatusTarget}
+                onChange={(e) => setBulkStatusTarget(e.target.value as ClaimStatus)}
+                aria-label="Novo status em lote"
+                className="glass-input px-2.5 py-1.5 text-xs font-semibold"
+              >
+                {CLAIM_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkStatusChange(validSelectedIds, bulkStatusTarget);
+                  clearSelection();
+                }}
+                className="apple-btn-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+              >
+                Aplicar status
+              </button>
+            </div>
             {selectedClaimsSummary.singleId && (
               <button
                 type="button"
                 onClick={() => onOpenDetailModal(selectedClaimsSummary.singleId!)}
-                className="apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Abrir Detalhes</span>
@@ -869,7 +937,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         )
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start">
           {kanbanColumns.map((col) => {
             const colItems = filteredClaims.filter(col.filter);
             const colSum = colItems.reduce((s, c) => s + (Number(c.value) || 0), 0);
@@ -984,6 +1052,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
                             <SlaBadge slaInfo={slaInfo} />
+                            {c.deleteRequested && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300">
+                                Excl. solic.
+                              </span>
+                            )}
                             {lotCount >= 3 && (
                               <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-700 dark:text-orange-300">
                                 Lote ({lotCount})

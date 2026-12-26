@@ -54,6 +54,7 @@ interface ClaimFormModalProps {
   brands: Brand[];
   claims: Claim[];
   stores: string[];
+  duplicateDraft?: Partial<Claim> | null;
   newlyCreatedBrandId: string | null;
   onClose: () => void;
   onOpenStoresModal: () => void;
@@ -67,6 +68,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   brands,
   claims,
   stores,
+  duplicateDraft = null,
   newlyCreatedBrandId,
   onClose,
   onOpenStoresModal,
@@ -134,6 +136,38 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setNfdFile(editingClaim.nfdFile ? { ...editingClaim.nfdFile } : null);
       setNotes(editingClaim.notes || '');
       setPhotos(Array.isArray(editingClaim.photos) ? [...editingClaim.photos] : []);
+    } else if (duplicateDraft) {
+      const today = new Date().toISOString().split('T')[0];
+      const dupPairs = duplicateDraft.pairsCount || 1;
+      const dupUnit = duplicateDraft.unitValue || 0;
+      setOriginType(duplicateDraft.originType || 'Estoque / Loja');
+      setStoreName(duplicateDraft.storeName || stores[0] || 'Matriz');
+      setRequester(duplicateDraft.requester || '');
+      setCustomerName('');
+      setCustomerPhone('');
+      setSaleDate('');
+      setBrandId(duplicateDraft.brandId || (brands[0]?.id ?? ''));
+      setSetaCode(duplicateDraft.setaCode || '');
+      setSetaHint('');
+      setProduct(duplicateDraft.product || '');
+      setShoeSize(duplicateDraft.shoeSize || '');
+      setPairsCount(dupPairs);
+      setUnitValue(dupUnit ? String(dupUnit) : '');
+      setTotalValue(dupUnit ? String(Number((dupUnit * dupPairs).toFixed(2))) : '');
+      setOriginNfe(duplicateDraft.originNfe || '');
+      setDate(today);
+      setStatus('Em Análise');
+      setPhysicalStatus(
+        duplicateDraft.physicalStatus || 'Aguardando coleta na loja'
+      );
+      setTrackingCode('');
+      setReason(duplicateDraft.reason || DEFECT_REASONS[0]);
+      setPaymentMethod('Aguardando definição');
+      setPaymentRef('');
+      setNfdNumber('');
+      setNfdFile(null);
+      setNotes(duplicateDraft.notes || '');
+      setPhotos([]);
     } else {
       setOriginType('Estoque / Loja');
       setStoreName(stores[0] || 'Matriz');
@@ -162,7 +196,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setNotes('');
       setPhotos([]);
     }
-  }, [isOpen, editingClaim, brands, stores]);
+  }, [isOpen, editingClaim, duplicateDraft, brands, stores]);
 
   useEffect(() => {
     if (isOpen && newlyCreatedBrandId && brands.some((b) => b.id === newlyCreatedBrandId)) {
@@ -395,10 +429,14 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             <h3 className="text-lg sm:text-xl font-bold">
               {editingClaim
                 ? `Editar Tratativa · ${editingClaim.protocol}`
-                : 'Nova Tratativa de Indenização'}
+                : duplicateDraft
+                  ? 'Duplicar Tratativa (Novo Protocolo)'
+                  : 'Nova Tratativa de Indenização'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Preencha os dados do calçado, Código SETA, NFD, forma de pagamento e fotos da avaria
+              {duplicateDraft && !editingClaim
+                ? 'Dados base copiados — revise numeração, NF-e e adicione novas fotos antes de salvar'
+                : 'Preencha os dados do calçado, Código SETA, NFD, forma de pagamento e fotos da avaria'}
             </p>
           </div>
           <button

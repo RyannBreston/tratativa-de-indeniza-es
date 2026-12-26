@@ -55,6 +55,8 @@ import {
   subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
   updateClaimStatusInCloud,
+  requestClaimDeletionInCloud,
+  clearClaimDeletionRequestInCloud,
   updateTeamStoresInCloud,
   updateUserProfileInCloud,
   type AttachmentSyncResult,
@@ -67,7 +69,6 @@ import { DashboardTab } from './components/DashboardTab';
 import { ApprovedTab } from './components/ApprovedTab';
 import { BrandsTab } from './components/BrandsTab';
 import { ReportTab } from './components/ReportTab';
-import { DeployGuideTab } from './components/DeployGuideTab';
 import { DevProfileModal } from './components/GitHubDevSeal';
 import {
   ClaimFormModal,
@@ -140,6 +141,8 @@ export default function App() {
   // Modals State
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
   const [editingClaimId, setEditingClaimId] = useState<string | null>(null);
+  const [duplicateClaimDraft, setDuplicateClaimDraft] =
+    useState<Partial<Claim> | null>(null);
   const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
   const [newlyCreatedBrandId, setNewlyCreatedBrandId] = useState<string | null>(null);
@@ -520,8 +523,6 @@ export default function App() {
         setActiveTab('brands');
       } else if (e.key === '4') {
         setActiveTab('report');
-      } else if (e.key === '5') {
-        setActiveTab('deploy');
       }
     };
 
@@ -559,6 +560,15 @@ export default function App() {
     }
     return { kind: 'personal', uid: firebaseUser.uid };
   }, [firebaseUser?.uid, userProfile.activeTeamId]);
+
+  const canDeleteClaimsDirectly = useMemo(() => {
+    if (!teamInfo) return true;
+    if (!firebaseUser) return false;
+    return (
+      teamInfo.ownerId === firebaseUser.uid ||
+      firebaseUser.email === 'supermodadiasdavila@gmail.com'
+    );
+  }, [teamInfo, firebaseUser]);
 
   const batchChargeBrand = useMemo(
     () => brands.find((b) => b.id === batchChargeBrandId) || null,
@@ -798,6 +808,84 @@ export default function App() {
     showToast(`${target.protocol} movida para "${targetStatus}"!`, 'success');
   };
 
+  const handleBulkStatusChange = (
+    claimIds: string[],
+    targetStatus: ClaimStatus
+  ) => {
+    const idSet = new Set(claimIds);
+    const toUpdate = claims.filter(
+      (c) => idSet.has(c.id) && c.status !== targetStatus
+    );
+    if (toUpdate.length === 0) {
+      showToast(
+        `As tratativas selecionadas já estão em "${targetStatus}".`,
+        'info'
+      );
+      return;
+    }
+    const actorName = userProfile.displayName || undefined;
+    const nowLabel = formatNowTimestampBR();
+    const updatedMap = new Map<string, Claim>();
+    toUpdate.forEach((c) => {
+      const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
+      timeline.unshift({
+        at: nowLabel,
+        text: `Status alterado em lote: "${c.status}" → "${targetStatus}".`,
+      });
+      updatedMap.set(c.id, {
+        ...c,
+        status: targetStatus,
+        timeline,
+        updatedByName: actorName,
+      });
+    });
+
+    setClaims((prev) => prev.map((c) => updatedMap.get(c.id) ?? c));
+
+    if (workspaceTarget) {
+      updatedMap.forEach((uc) => {
+        void updateClaimStatusInCloud(
+          workspaceTarget,
+          uc.id,
+          targetStatus,
+          uc.timeline,
+          actorName
+        ).catch((err) => syncErrorToast('Alterar status em lote', err));
+      });
+    }
+
+    showToast(
+      `${toUpdate.length} tratativa(s) atualizada(s) para "${targetStatus}".`,
+      'success'
+    );
+  };
+
+  const handleDuplicateClaim = (claimId: string) => {
+    const source = claims.find((c) => c.id === claimId);
+    if (!source) return;
+    setEditingClaimId(null);
+    setDuplicateClaimDraft({
+      originType: source.originType,
+      storeName: source.storeName,
+      requester: source.requester,
+      brandId: source.brandId,
+      setaCode: source.setaCode,
+      product: source.product,
+      shoeSize: source.shoeSize,
+      pairsCount: source.pairsCount,
+      unitValue: source.unitValue,
+      originNfe: source.originNfe,
+      physicalStatus: source.physicalStatus,
+      reason: source.reason,
+      notes: source.notes,
+    });
+    setIsClaimModalOpen(true);
+    showToast(
+      `Dados de ${source.protocol} copiados para uma nova tratativa.`,
+      'info'
+    );
+  };
+
   const handleQuickPaymentChange = (claimId: string, paymentMethod: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
@@ -900,7 +988,114 @@ export default function App() {
     showToast('Foto removida da tratativa.', 'info');
   };
 
+  const handleRequestDeleteClaim = (claimId: string, reason: string) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target || !firebaseUser) return;
+    const requesterName =
+      userProfile.displayName || firebaseUser.email || 'Membro da equipe';
+    const requestedAt = formatNowTimestampBR();
+    const safeReason = reason.trim();
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: requestedAt,
+      text: safeReason
+        ? `Exclusão solicitada por ${requesterName}: "${safeReason}".`
+        : `Exclusão solicitada por ${requesterName} (aguardando ADM).`,
+    });
+
+    setClaims((prev) =>
+      prev.map((c) =>
+        c.id === claimId
+          ? {
+              ...c,
+              deleteRequested: true,
+              deleteRequestReason: safeReason,
+              deleteRequestedByUid: firebaseUser.uid,
+              deleteRequestedByName: requesterName,
+              deleteRequestedAt: requestedAt,
+              timeline,
+              updatedByName: requesterName,
+            }
+          : c
+      )
+    );
+
+    if (workspaceTarget) {
+      void requestClaimDeletionInCloud(
+        workspaceTarget,
+        claimId,
+        safeReason,
+        firebaseUser.uid,
+        requesterName,
+        requestedAt,
+        timeline,
+        requesterName
+      ).catch((err) => syncErrorToast('Solicitar exclusão', err));
+    }
+
+    showToast(
+      `Solicitação de exclusão enviada ao administrador da equipe.`,
+      'info'
+    );
+  };
+
+  const handleClearDeleteRequest = (
+    claimId: string,
+    isAdminReject: boolean
+  ) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: isAdminReject
+        ? `Solicitação de exclusão recusada por ${actorName || 'ADM'}.`
+        : `Solicitação de exclusão cancelada por ${actorName || 'solicitante'}.`,
+    });
+
+    setClaims((prev) =>
+      prev.map((c) =>
+        c.id === claimId
+          ? {
+              ...c,
+              deleteRequested: false,
+              deleteRequestReason: '',
+              deleteRequestedByUid: '',
+              deleteRequestedByName: '',
+              deleteRequestedAt: '',
+              timeline,
+              updatedByName: actorName,
+            }
+          : c
+      )
+    );
+
+    if (workspaceTarget) {
+      void clearClaimDeletionRequestInCloud(
+        workspaceTarget,
+        claimId,
+        timeline,
+        actorName
+      ).catch((err) => syncErrorToast('Atualizar solicitação de exclusão', err));
+    }
+
+    showToast(
+      isAdminReject
+        ? 'Solicitação de exclusão recusada.'
+        : 'Solicitação de exclusão cancelada.',
+      'info'
+    );
+  };
+
   const handleDeleteClaim = (claimId: string) => {
+    if (!canDeleteClaimsDirectly) {
+      showToast(
+        'Somente o administrador da equipe pode excluir tratativas. Envie uma solicitação de exclusão.',
+        'warning'
+      );
+      return;
+    }
     setClaims((prev) => prev.filter((c) => c.id !== claimId));
     setDetailClaimId(null);
     if (workspaceTarget) {
@@ -1682,6 +1877,7 @@ export default function App() {
             activeClaimId={detailClaimId}
             onOpenClaimModal={() => {
               setEditingClaimId(null);
+              setDuplicateClaimDraft(null);
               setIsClaimModalOpen(true);
             }}
             onOpenDetailModal={(id) => setDetailClaimId(id)}
@@ -1702,6 +1898,7 @@ export default function App() {
             onSendWhatsApp={handleSendWhatsApp}
             onPrintBoxLabel={handlePrintBoxLabel}
             onKanbanStatusDrop={handleKanbanDrop}
+            onBulkStatusChange={handleBulkStatusChange}
           />
         )}
 
@@ -1763,15 +1960,6 @@ export default function App() {
             onNotify={showToast}
           />
         )}
-
-        {activeTab === 'deploy' && (
-          <DeployGuideTab
-            devProfile={devProfile}
-            onUpdateDevProfile={setDevProfile}
-            onOpenDevProfileModal={() => setIsDevProfileModalOpen(true)}
-            onNotify={showToast}
-          />
-        )}
       </main>
 
       {/* Modals */}
@@ -1781,10 +1969,12 @@ export default function App() {
         brands={brands}
         claims={claims}
         stores={stores}
+        duplicateDraft={duplicateClaimDraft}
         newlyCreatedBrandId={newlyCreatedBrandId}
         onClose={() => {
           setIsClaimModalOpen(false);
           setEditingClaimId(null);
+          setDuplicateClaimDraft(null);
         }}
         onOpenStoresModal={() => setIsStoresModalOpen(true)}
         onSubmit={handleClaimFormSubmit}
@@ -1808,10 +1998,16 @@ export default function App() {
         allClaims={claims}
         onClose={() => setDetailClaimId(null)}
         onEdit={(id) => {
+          setDuplicateClaimDraft(null);
           setEditingClaimId(id);
           setIsClaimModalOpen(true);
         }}
+        onDuplicate={handleDuplicateClaim}
         onDelete={handleDeleteClaim}
+        canDeleteDirectly={canDeleteClaimsDirectly}
+        currentUserUid={firebaseUser?.uid}
+        onRequestDelete={handleRequestDeleteClaim}
+        onClearDeleteRequest={handleClearDeleteRequest}
         onQuickStatusChange={handleQuickStatusChange}
         onQuickPaymentChange={handleQuickPaymentChange}
         onAttachNfd={handleAttachNfdToClaim}
