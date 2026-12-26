@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon, Plus, Footprints, Users } from 'lucide-react';
+import { Sun, Moon, Plus, Footprints, Users, Bell } from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -11,6 +11,8 @@ interface HeaderProps {
   theme: ThemeMode;
   userProfile: UserProfileData;
   activeTeamName?: string | null;
+  pendingDeleteRequestsCount?: number;
+  onOpenPendingDeleteRequests?: () => void;
   onToggleTheme: () => void;
   onOpenAccountModal: () => void;
   onOpenBrandModal: () => void;
@@ -25,6 +27,8 @@ export const Header: React.FC<HeaderProps> = ({
   theme,
   userProfile,
   activeTeamName,
+  pendingDeleteRequestsCount = 0,
+  onOpenPendingDeleteRequests,
   onToggleTheme,
   onOpenAccountModal,
   onOpenBrandModal,
@@ -102,6 +106,18 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Actions */}
         <div className="flex items-center gap-2 order-2 lg:order-3 shrink-0">
+          {pendingDeleteRequestsCount > 0 && onOpenPendingDeleteRequests && (
+            <button
+              type="button"
+              onClick={onOpenPendingDeleteRequests}
+              title={`${pendingDeleteRequestsCount} solicitação(ões) de exclusão pendente(s)`}
+              aria-label={`${pendingDeleteRequestsCount} solicitações de exclusão pendentes`}
+              className="relative px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+            >
+              <Bell className="w-4 h-4 animate-pulse motion-reduce:animate-none" />
+              <span className="tabular-nums">{pendingDeleteRequestsCount}</span>
+            </button>
+          )}
           <PWAInstallButton compact />
 
           <button

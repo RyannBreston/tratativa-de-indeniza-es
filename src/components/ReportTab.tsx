@@ -29,6 +29,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 }) => {
   const [storeFilter, setStoreFilter] = useState('ALL');
   const [brandFilter, setBrandFilter] = useState('ALL');
+  const [originFilter, setOriginFilter] = useState('ALL');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -38,8 +39,10 @@ export const ReportTab: React.FC<ReportTabProps> = ({
       .filter((c) => {
         const payMethod = c.paymentMethod || 'Aguardando definição';
         const storeName = c.storeName || 'Matriz';
+        const originType = c.originType || 'Estoque / Loja';
         if (storeFilter !== 'ALL' && storeName !== storeFilter) return false;
         if (brandFilter !== 'ALL' && c.brandId !== brandFilter) return false;
+        if (originFilter !== 'ALL' && originType !== originFilter) return false;
         if (reportStatusFilter !== 'ALL' && c.status !== reportStatusFilter) return false;
         if (paymentFilter !== 'ALL' && payMethod !== paymentFilter) return false;
         if (dateFrom && c.date < dateFrom) return false;
@@ -51,6 +54,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     claims,
     storeFilter,
     brandFilter,
+    originFilter,
     reportStatusFilter,
     paymentFilter,
     dateFrom,
@@ -197,7 +201,22 @@ export const ReportTab: React.FC<ReportTabProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-300/40 dark:border-white/10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-300/40 dark:border-white/10">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Origem
+            </label>
+            <select
+              value={originFilter}
+              onChange={(e) => setOriginFilter(e.target.value)}
+              className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+            >
+              <option value="ALL">Todas as Origens</option>
+              <option value="Estoque / Loja">Estoque / Loja</option>
+              <option value="Cliente / Garantia">Garantia CDC (Cliente)</option>
+            </select>
+          </div>
+
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
               Loja / Filial

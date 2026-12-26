@@ -76,6 +76,7 @@ import {
 } from './components/modals/ClaimFormModal';
 import { BrandFormModal } from './components/modals/BrandFormModal';
 import { ClaimDetailModal } from './components/modals/ClaimDetailModal';
+import { DiscardReasonModal } from './components/modals/DiscardReasonModal';
 import { UserAccountModal } from './components/modals/UserAccountModal';
 import {
   BatchChargeModal,
@@ -143,6 +144,11 @@ export default function App() {
   const [editingClaimId, setEditingClaimId] = useState<string | null>(null);
   const [duplicateClaimDraft, setDuplicateClaimDraft] =
     useState<Partial<Claim> | null>(null);
+  const [focusDeleteRequestsNonce, setFocusDeleteRequestsNonce] = useState(0);
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<{
+    claimIds: string[];
+    source: 'quick' | 'kanban' | 'bulk';
+  } | null>(null);
   const [isBrandModalOpen, setIsBrandModalOpen] = useState(false);
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
   const [newlyCreatedBrandId, setNewlyCreatedBrandId] = useState<string | null>(null);
@@ -570,6 +576,11 @@ export default function App() {
     );
   }, [teamInfo, firebaseUser]);
 
+  const pendingDeleteRequestsCount = useMemo(
+    () => claims.filter((c) => c.deleteRequested === true).length,
+    [claims]
+  );
+
   const batchChargeBrand = useMemo(
     () => brands.find((b) => b.id === batchChargeBrandId) || null,
     [brands, batchChargeBrandId]
@@ -630,6 +641,13 @@ export default function App() {
   };
 
   const handleDeleteBrand = (brandId: string) => {
+    if (!canDeleteClaimsDirectly) {
+      showToast(
+        'Somente o administrador da equipe pode excluir marcas.',
+        'warning'
+      );
+      return;
+    }
     if (claims.some((c) => c.brandId === brandId)) {
       showToast(
         'Não é possível excluir uma marca com tratativas vinculadas.',
@@ -752,65 +770,11 @@ export default function App() {
     }
   };
 
-  const handleQuickStatusChange = (claimId: string, newStatus: ClaimStatus) => {
-    const target = claims.find((c) => c.id === claimId);
-    if (!target) return;
-    const actorName = userProfile.displayName || undefined;
-    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
-    timeline.unshift({
-      at: formatNowTimestampBR(),
-      text: `Status alterado para "${newStatus}".`,
-    });
-    setClaims((prev) =>
-      prev.map((c) =>
-        c.id === claimId
-          ? { ...c, status: newStatus, timeline, updatedByName: actorName }
-          : c
-      )
-    );
-    if (workspaceTarget) {
-      void updateClaimStatusInCloud(
-        workspaceTarget,
-        claimId,
-        newStatus,
-        timeline,
-        actorName
-      ).catch((err) => syncErrorToast('Alterar status', err));
-    }
-    showToast(`Status atualizado para "${newStatus}".`, 'success');
-  };
-
-  const handleKanbanDrop = (claimId: string, targetStatus: ClaimStatus) => {
-    const target = claims.find((c) => c.id === claimId);
-    if (!target || target.status === targetStatus) return;
-    const actorName = userProfile.displayName || undefined;
-    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
-    timeline.unshift({
-      at: formatNowTimestampBR(),
-      text: `Etapa alterada no Kanban: "${target.status}" → "${targetStatus}".`,
-    });
-    setClaims((prev) =>
-      prev.map((c) =>
-        c.id === claimId
-          ? { ...c, status: targetStatus, timeline, updatedByName: actorName }
-          : c
-      )
-    );
-    if (workspaceTarget) {
-      void updateClaimStatusInCloud(
-        workspaceTarget,
-        claimId,
-        targetStatus,
-        timeline,
-        actorName
-      ).catch((err) => syncErrorToast('Mover card no Kanban', err));
-    }
-    showToast(`${target.protocol} movida para "${targetStatus}"!`, 'success');
-  };
-
-  const handleBulkStatusChange = (
+  const applyStatusUpdate = (
     claimIds: string[],
-    targetStatus: ClaimStatus
+    targetStatus: ClaimStatus,
+    source: 'quick' | 'kanban' | 'bulk',
+    discardReason?: string
   ) => {
     const idSet = new Set(claimIds);
     const toUpdate = claims.filter(
@@ -823,14 +787,23 @@ export default function App() {
       );
       return;
     }
-    const actorName = userProfile.displayName || undefined;
+    const actorName = userProfile.displayName || firebaseUser?.email || 'Usuário';
     const nowLabel = formatNowTimestampBR();
     const updatedMap = new Map<string, Claim>();
     toUpdate.forEach((c) => {
       const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
+      const baseText =
+        source === 'kanban'
+          ? `Etapa alterada no Kanban por ${actorName}: "${c.status}" → "${targetStatus}".`
+          : source === 'bulk'
+            ? `Status alterado em lote por ${actorName}: "${c.status}" → "${targetStatus}".`
+            : `Status alterado para "${targetStatus}" por ${actorName}.`;
+      const finalText = discardReason
+        ? `${baseText} Motivo: "${discardReason}".`
+        : baseText;
       timeline.unshift({
         at: nowLabel,
-        text: `Status alterado em lote: "${c.status}" → "${targetStatus}".`,
+        text: finalText.slice(0, 240),
       });
       updatedMap.set(c.id, {
         ...c,
@@ -850,14 +823,82 @@ export default function App() {
           targetStatus,
           uc.timeline,
           actorName
-        ).catch((err) => syncErrorToast('Alterar status em lote', err));
+        ).catch((err) =>
+          syncErrorToast(
+            source === 'kanban'
+              ? 'Mover card no Kanban'
+              : source === 'bulk'
+                ? 'Alterar status em lote'
+                : 'Alterar status',
+            err
+          )
+        );
       });
     }
 
-    showToast(
-      `${toUpdate.length} tratativa(s) atualizada(s) para "${targetStatus}".`,
-      'success'
+    if (source === 'quick') {
+      showToast(`Status atualizado para "${targetStatus}".`, 'success');
+    } else if (source === 'kanban') {
+      const first = toUpdate[0];
+      showToast(`${first.protocol} movida para "${targetStatus}"!`, 'success');
+    } else {
+      showToast(
+        `${toUpdate.length} tratativa(s) atualizada(s) para "${targetStatus}".`,
+        'success'
+      );
+    }
+  };
+
+  const handleQuickStatusChange = (claimId: string, newStatus: ClaimStatus) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target || target.status === newStatus) return;
+    if (newStatus === 'Descarte') {
+      setPendingDiscardAction({ claimIds: [claimId], source: 'quick' });
+      return;
+    }
+    applyStatusUpdate([claimId], newStatus, 'quick');
+  };
+
+  const handleKanbanDrop = (claimId: string, targetStatus: ClaimStatus) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target || target.status === targetStatus) return;
+    if (targetStatus === 'Descarte') {
+      setPendingDiscardAction({ claimIds: [claimId], source: 'kanban' });
+      return;
+    }
+    applyStatusUpdate([claimId], targetStatus, 'kanban');
+  };
+
+  const handleBulkStatusChange = (
+    claimIds: string[],
+    targetStatus: ClaimStatus
+  ) => {
+    const idSet = new Set(claimIds);
+    const toUpdate = claims.filter(
+      (c) => idSet.has(c.id) && c.status !== targetStatus
     );
+    if (toUpdate.length === 0) {
+      showToast(
+        `As tratativas selecionadas já estão em "${targetStatus}".`,
+        'info'
+      );
+      return;
+    }
+    if (targetStatus === 'Descarte') {
+      setPendingDiscardAction({
+        claimIds: toUpdate.map((c) => c.id),
+        source: 'bulk',
+      });
+      return;
+    }
+    applyStatusUpdate(claimIds, targetStatus, 'bulk');
+  };
+
+  const handleConfirmDiscard = (reason: string) => {
+    if (!pendingDiscardAction) return;
+    const { claimIds, source } = pendingDiscardAction;
+    setPendingDiscardAction(null);
+    applyStatusUpdate(claimIds, 'Descarte', source, reason);
   };
 
   const handleDuplicateClaim = (claimId: string) => {
@@ -1082,7 +1123,7 @@ export default function App() {
 
     showToast(
       isAdminReject
-        ? 'Solicitação de exclusão recusada.'
+        ? `Solicitação de exclusão recusada por ${actorName || 'ADM'}.`
         : 'Solicitação de exclusão cancelada.',
       'info'
     );
@@ -1096,6 +1137,8 @@ export default function App() {
       );
       return;
     }
+    const target = claims.find((c) => c.id === claimId);
+    const actorName = userProfile.displayName || firebaseUser?.email || 'ADM';
     setClaims((prev) => prev.filter((c) => c.id !== claimId));
     setDetailClaimId(null);
     if (workspaceTarget) {
@@ -1103,7 +1146,14 @@ export default function App() {
         syncErrorToast('Remover tratativa', err)
       );
     }
-    showToast('Tratativa removida do sistema.', 'info');
+    if (target?.deleteRequested) {
+      showToast(
+        `Exclusão de ${target.protocol} autorizada por ${actorName} (solicitada por ${target.deleteRequestedByName || 'membro'}).`,
+        'success'
+      );
+    } else {
+      showToast('Tratativa removida do sistema.', 'info');
+    }
   };
 
   // ==================== COMMUNICATION & PRINT ACTIONS ====================
@@ -1338,6 +1388,13 @@ export default function App() {
   };
 
   const handleDeleteCreditUsage = (usageId: string) => {
+    if (!canDeleteClaimsDirectly) {
+      showToast(
+        'Somente o administrador da equipe pode remover abatimentos.',
+        'warning'
+      );
+      return;
+    }
     setCreditUsages((prev) => prev.filter((u) => u.id !== usageId));
     if (workspaceTarget) {
       void deleteCreditUsageFromCloud(workspaceTarget, usageId).catch((err) =>
@@ -1844,6 +1901,13 @@ export default function App() {
         theme={theme}
         userProfile={userProfile}
         activeTeamName={teamInfo?.name || null}
+        pendingDeleteRequestsCount={
+          canDeleteClaimsDirectly ? pendingDeleteRequestsCount : 0
+        }
+        onOpenPendingDeleteRequests={() => {
+          setActiveTab('dashboard');
+          setFocusDeleteRequestsNonce((n) => n + 1);
+        }}
         onToggleTheme={handleToggleTheme}
         onOpenAccountModal={() => setIsAccountModalOpen(true)}
         onOpenBrandModal={() => {
@@ -1899,6 +1963,7 @@ export default function App() {
             onPrintBoxLabel={handlePrintBoxLabel}
             onKanbanStatusDrop={handleKanbanDrop}
             onBulkStatusChange={handleBulkStatusChange}
+            focusDeleteRequestsNonce={focusDeleteRequestsNonce}
           />
         )}
 
@@ -1926,6 +1991,7 @@ export default function App() {
               });
             }}
             onDeleteCreditUsage={handleDeleteCreditUsage}
+            canManageDeletes={canDeleteClaimsDirectly}
             onOpenDetailModal={(id) => setDetailClaimId(id)}
             onSendWhatsApp={handleSendWhatsApp}
             onPrintBoxLabel={handlePrintBoxLabel}
@@ -1946,6 +2012,7 @@ export default function App() {
               setIsBrandModalOpen(true);
             }}
             onDeleteBrand={handleDeleteBrand}
+            canManageDeletes={canDeleteClaimsDirectly}
             onOpenBatchChargeModal={(brandId) => setBatchChargeBrandId(brandId)}
           />
         )}
@@ -2188,6 +2255,13 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      <DiscardReasonModal
+        isOpen={Boolean(pendingDiscardAction)}
+        count={pendingDiscardAction?.claimIds.length || 1}
+        onClose={() => setPendingDiscardAction(null)}
+        onConfirm={handleConfirmDiscard}
+      />
     </>
   );
 }

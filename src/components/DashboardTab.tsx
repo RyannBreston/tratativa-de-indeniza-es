@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileText,
   CheckCircle2,
@@ -58,6 +58,7 @@ interface DashboardTabProps {
   onPrintBoxLabel: (claimId: string) => void;
   onKanbanStatusDrop: (claimId: string, targetStatus: ClaimStatus) => void;
   onBulkStatusChange: (claimIds: string[], targetStatus: ClaimStatus) => void;
+  focusDeleteRequestsNonce?: number;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -84,8 +85,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onPrintBoxLabel,
   onKanbanStatusDrop,
   onBulkStatusChange,
+  focusDeleteRequestsNonce = 0,
 }) => {
   const [defectRankBrandId, setDefectRankBrandId] = useState<string>('ALL');
+  const [originFilter, setOriginFilter] = useState<string>('ALL');
   const [filterSlaOverdueOnly, setFilterSlaOverdueOnly] = useState(false);
   const [filterNoNfdOnly, setFilterNoNfdOnly] = useState(false);
   const [filterNoPaymentOnly, setFilterNoPaymentOnly] = useState(false);
@@ -94,6 +97,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<ClaimStatus>('Paga / Creditada');
+
+  useEffect(() => {
+    if (focusDeleteRequestsNonce > 0) {
+      setOriginFilter('ALL');
+      setFilterSlaOverdueOnly(false);
+      setFilterNoNfdOnly(false);
+      setFilterNoPaymentOnly(false);
+      setFilterLotAlertOnly(false);
+      setFilterDeleteRequestedOnly(true);
+    }
+  }, [focusDeleteRequestsNonce]);
 
   const existingClaimIdSet = useMemo(
     () => new Set(claims.map((c) => c.id)),
@@ -287,6 +301,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         const matchesBrand = brandFilter === 'ALL' || c.brandId === brandFilter;
         const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
         const matchesPayment = paymentFilter === 'ALL' || payMethod === paymentFilter;
+        const matchesOrigin =
+          originFilter === 'ALL' ||
+          (c.originType || 'Estoque / Loja') === originFilter;
         const matchesSla = !filterSlaOverdueOnly || slaInfo.isOverdue;
         const matchesNoNfd = !filterNoNfdOnly || (isApprovedOrPaid && !hasNfd);
         const matchesNoPayment =
@@ -302,6 +319,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           matchesBrand &&
           matchesStatus &&
           matchesPayment &&
+          matchesOrigin &&
           matchesSla &&
           matchesNoNfd &&
           matchesNoPayment &&
@@ -318,6 +336,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     brandFilter,
     statusFilter,
     paymentFilter,
+    originFilter,
     filterSlaOverdueOnly,
     filterNoNfdOnly,
     filterNoPaymentOnly,
@@ -332,6 +351,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     brandFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     paymentFilter !== 'ALL' ||
+    originFilter !== 'ALL' ||
     filterSlaOverdueOnly ||
     filterNoNfdOnly ||
     filterNoPaymentOnly ||
@@ -344,6 +364,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     onBrandFilterChange('ALL');
     onStatusFilterChange('ALL');
     onPaymentFilterChange('ALL');
+    setOriginFilter('ALL');
     setFilterSlaOverdueOnly(false);
     setFilterNoNfdOnly(false);
     setFilterNoPaymentOnly(false);
@@ -614,7 +635,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            <select
+              value={originFilter}
+              onChange={(e) => setOriginFilter(e.target.value)}
+              aria-label="Filtrar por origem"
+              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+            >
+              <option value="ALL">Todas as Origens</option>
+              <option value="Estoque / Loja">Estoque / Loja</option>
+              <option value="Cliente / Garantia">Garantia CDC (Cliente)</option>
+            </select>
+
             <select
               value={storeFilter}
               onChange={(e) => onStoreFilterChange(e.target.value)}
@@ -659,7 +691,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <select
               value={paymentFilter}
               onChange={(e) => onPaymentFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              className="glass-input px-3 py-2.5 text-xs sm:text-sm col-span-2 sm:col-span-1"
             >
               <option value="ALL">Todas Formas Pgto</option>
               <option value="Abatimento em duplicatas pago">Abatimento em duplicatas pago</option>

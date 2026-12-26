@@ -590,7 +590,7 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidId(teamId) && isValidId(brandId) &&
-          isVerified() && (isTeamMember(teamId) || isAdmin());
+          isVerified() && (isTeamOwner(teamId) || isAdmin());
       }
 
       match /claims/{claimId} {
@@ -724,7 +724,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['brandId', 'amount', 'date', 'ref', 'updatedAt']);
 
         allow delete: if isValidId(teamId) && isValidId(usageId) &&
-          isVerified() && (isTeamMember(teamId) || isAdmin());
+          isVerified() && (isTeamOwner(teamId) || isAdmin());
       }
     }
   }

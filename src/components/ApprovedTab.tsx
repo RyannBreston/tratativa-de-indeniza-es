@@ -7,6 +7,7 @@ import {
   CreditCard,
   X,
   Plus,
+  Lock,
 } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../types/indemnity';
 import {
@@ -25,6 +26,7 @@ interface ApprovedTabProps {
   onGoToApprovedReport: () => void;
   onOpenCreditUsageModal: (preselectedBrandId?: string) => void;
   onDeleteCreditUsage: (usageId: string) => void;
+  canManageDeletes?: boolean;
   onOpenDetailModal: (claimId: string) => void;
   onSendWhatsApp: (claimId: string) => void;
   onPrintBoxLabel: (claimId: string) => void;
@@ -38,6 +40,7 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
   onGoToApprovedReport,
   onOpenCreditUsageModal,
   onDeleteCreditUsage,
+  canManageDeletes = true,
   onOpenDetailModal,
   onSendWhatsApp,
   onPrintBoxLabel,
@@ -235,14 +238,20 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
                           </span>
                           <span className="font-semibold shrink-0 ml-2 inline-flex items-center gap-1 tabular-nums">
                             {formatCurrency(u.amount)}
-                            <button
-                              type="button"
-                              onClick={() => onDeleteCreditUsage(u.id)}
-                              title="Remover abatimento"
-                              className="text-rose-500 hover:text-rose-700"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
+                            {canManageDeletes ? (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteCreditUsage(u.id)}
+                                title="Remover abatimento"
+                                className="text-rose-500 hover:text-rose-700"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            ) : (
+                              <span title="Somente o administrador da equipe pode remover abatimentos">
+                                <Lock className="w-2.5 h-2.5 text-slate-400" />
+                              </span>
+                            )}
                           </span>
                         </div>
                       ))}

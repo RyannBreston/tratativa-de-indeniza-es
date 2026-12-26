@@ -102,11 +102,13 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   const [nfdNumber, setNfdNumber] = useState('');
   const [nfdFile, setNfdFile] = useState<NfdFile | null>(null);
   const [notes, setNotes] = useState('');
+  const [discardReason, setDiscardReason] = useState('');
   const [photos, setPhotos] = useState<ClaimPhoto[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    setDiscardReason('');
     if (editingClaim) {
       setOriginType(editingClaim.originType || 'Estoque / Loja');
       setStoreName(editingClaim.storeName || stores[0] || 'Matriz');
@@ -384,6 +386,20 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       return;
     }
 
+    const switchingToDiscard =
+      status === 'Descarte' && editingClaim?.status !== 'Descarte';
+    if (switchingToDiscard && discardReason.trim().length < 3) {
+      onNotify(
+        'Informe o motivo do descarte (mínimo 3 caracteres) para concluir.',
+        'warning'
+      );
+      return;
+    }
+
+    const combinedNotes = switchingToDiscard
+      ? `${notes.trim() ? `${notes.trim()}\n` : ''}Motivo do Descarte: ${discardReason.trim()}`.slice(0, 2000)
+      : notes.trim();
+
     onSubmit(
       {
         originType,
@@ -409,7 +425,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
         paymentRef: paymentRef.trim(),
         nfdNumber: nfdNumber.trim(),
         nfdFile,
-        notes: notes.trim(),
+        notes: combinedNotes,
         photos,
       },
       editingClaim ? editingClaim.id : null
@@ -764,6 +780,26 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </select>
             </div>
           </div>
+
+          {status === 'Descarte' && editingClaim?.status !== 'Descarte' && (
+            <div className="p-3.5 rounded-2xl bg-slate-500/10 border border-slate-400/35 space-y-1.5">
+              <label
+                htmlFor="formDiscardReasonInput"
+                className="block text-xs font-bold text-slate-800 dark:text-slate-100"
+              >
+                Motivo do Descarte *
+              </label>
+              <input
+                id="formDiscardReasonInput"
+                type="text"
+                value={discardReason}
+                onChange={(e) => setDiscardReason(e.target.value)}
+                maxLength={200}
+                placeholder="Ex: Descarte autorizado pela fábrica, avaria irreparável..."
+                className="glass-input w-full px-3.5 py-2 text-sm"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

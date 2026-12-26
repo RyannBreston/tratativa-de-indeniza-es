@@ -1,5 +1,5 @@
 import React from 'react';
-import { Send } from 'lucide-react';
+import { Lock, Send } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../types/indemnity';
 import { formatCurrency, getBrandCreditSummary } from '../utils/storage';
 import { ChannelBadge } from './Badges';
@@ -11,6 +11,7 @@ interface BrandsTabProps {
   onFilterDashboardByBrand: (brandId: string) => void;
   onEditBrand: (brandId: string) => void;
   onDeleteBrand: (brandId: string) => void;
+  canManageDeletes?: boolean;
   onOpenBatchChargeModal: (brandId: string) => void;
 }
 
@@ -21,6 +22,7 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
   onFilterDashboardByBrand,
   onEditBrand,
   onDeleteBrand,
+  canManageDeletes = true,
   onOpenBatchChargeModal,
 }) => {
   return (
@@ -169,13 +171,23 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
                       >
                         Editar
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteBrand(b.id)}
-                        className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
-                      >
-                        Excluir
-                      </button>
+                      {canManageDeletes ? (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBrand(b.id)}
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
+                        >
+                          Excluir
+                        </button>
+                      ) : (
+                        <span
+                          title="Somente o administrador da equipe pode excluir marcas"
+                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-400 dark:text-slate-500 border border-slate-300/40 dark:border-white/10 inline-flex items-center gap-1"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>ADM</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
