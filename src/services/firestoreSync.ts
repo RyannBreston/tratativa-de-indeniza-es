@@ -1190,6 +1190,17 @@ export async function createTeamWorkspace(
     handleFirestoreError(error, OperationType.CREATE, `teamInvites/${inviteCode}`);
   }
 
+  // 3b. Create owner-only leave authorization code
+  try {
+    await setDoc(doc(db, 'teams', teamId, 'private', 'security'), {
+      leaveAuthCode: generateInviteCode(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `teams/${teamId}/private/security`);
+  }
+
   // 4. Migrate current workspace data if requested
   if (
     migrateCurrent &&
@@ -1361,6 +1372,105 @@ export async function updateTeamMemberRole(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function getOrCreateTeamLeaveCode(teamId: string): Promise<string> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const secRef = doc(db, 'teams', safeTeamId, 'private', 'security');
+  try {
+    const snap = await getDoc(secRef);
+    if (snap.exists()) {
+      const existingCode = String(snap.data()?.leaveAuthCode || '').trim().toUpperCase();
+      if (existingCode.length >= 6) return existingCode;
+    }
+    const newCode = generateInviteCode();
+    if (snap.exists()) {
+      await updateDoc(secRef, {
+        leaveAuthCode: newCode,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(secRef, {
+        leaveAuthCode: newCode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return newCode;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `teams/${safeTeamId}/private/security`);
+  }
+}
+
+export async function regenerateTeamLeaveCode(teamId: string): Promise<string> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const secRef = doc(db, 'teams', safeTeamId, 'private', 'security');
+  const newCode = generateInviteCode();
+  try {
+    const snap = await getDoc(secRef);
+    if (snap.exists()) {
+      await updateDoc(secRef, {
+        leaveAuthCode: newCode,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(secRef, {
+        leaveAuthCode: newCode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return newCode;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `teams/${safeTeamId}/private/security`);
+  }
+}
+
+export async function leaveTeamWithAuthCode(
+  teamId: string,
+  memberUid: string,
+  rawCode: string
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeMember = sanitizeId(memberUid, 'user');
+  const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (code.length < 6 || code.length > 24) {
+    throw new Error('Informe um código de autorização válido (mínimo 6 letras/números).');
+  }
+
+  const authRef = doc(db, 'teams', safeTeamId, 'leaveAuthorizations', safeMember);
+  try {
+    await setDoc(authRef, {
+      uid: safeMember,
+      teamId: safeTeamId,
+      code,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+      throw new Error(
+        'Código de autorização inválido ou ainda não gerado. Solicite o código atualizado ao administrador proprietário da equipe.'
+      );
+    }
+    throw err;
+  }
+
+  try {
+    await deleteDoc(doc(db, 'teams', safeTeamId, 'members', safeMember));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `teams/${safeTeamId}/members/${safeMember}`);
+  }
+
+  try {
+    await deleteDoc(authRef);
+  } catch {
+    // Non-critical cleanup; rotating the leave code also invalidates old proofs
+  }
+
+  await updateUserProfileInCloud(safeMember, { activeTeamId: '' });
 }
 
 export async function removeTeamMember(

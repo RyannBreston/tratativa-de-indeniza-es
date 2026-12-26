@@ -545,6 +545,62 @@
         }
       },
       "required": ["code", "teamId", "teamName", "ownerId", "active", "createdAt", "updatedAt"]
+    },
+    "TeamSecurity": {
+      "title": "TeamSecurity",
+      "description": "Owner-only security configuration holding the team leave authorization code.",
+      "type": "object",
+      "properties": {
+        "leaveAuthCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["leaveAuthCode", "createdAt", "updatedAt"]
+    },
+    "LeaveAuthorization": {
+      "title": "LeaveAuthorization",
+      "description": "Server-verified authorization token submitted by a member requesting to leave a team.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "teamId", "code", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -591,6 +647,14 @@
     "/teams/{teamId}/creditUsages/{usageId}": {
       "schema": { "$ref": "#/entities/CreditUsage" },
       "description": "Manufacturer credit abatements shared across team members."
+    },
+    "/teams/{teamId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/TeamSecurity" },
+      "description": "Owner-only team security document storing the active leave authorization code."
+    },
+    "/teams/{teamId}/leaveAuthorizations/{memberUid}": {
+      "schema": { "$ref": "#/entities/LeaveAuthorization" },
+      "description": "Per-member authorization proof checked when a non-owner leaves a team."
     },
     "/teamInvites/{inviteCode}": {
       "schema": { "$ref": "#/entities/TeamInvite" },

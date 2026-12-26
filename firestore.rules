@@ -270,6 +270,24 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTeamSecurity(data) {
+      return data.keys().hasAll(['leaveAuthCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['leaveAuthCode', 'createdAt', 'updatedAt']) &&
+        isValidInviteCode(data.leaveAuthCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveAuthorization(data) {
+      return data.keys().hasAll(['uid', 'teamId', 'code', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'code', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.teamId) &&
+        isValidInviteCode(data.code) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Admin Registry (read-only via client; managed out-of-band)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isOwner(adminUid);
@@ -529,6 +547,63 @@ service cloud.firestore {
       allow delete: if isValidId(teamId) && isVerified() &&
         (existing().ownerId == request.auth.uid || isAdmin());
 
+      match /private/{docId} {
+        allow get: if isValidId(teamId) && docId == 'security' && (isTeamOwner(teamId) || isAdmin());
+        allow list: if false;
+
+        allow create: if isValidId(teamId) && docId == 'security' &&
+          isVerified() &&
+          isValidTeamSecurity(incoming()) &&
+          (isTeamOwner(teamId) || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(teamId) && docId == 'security' &&
+          isVerified() &&
+          isValidTeamSecurity(incoming()) &&
+          (isTeamOwner(teamId) || isAdmin()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['leaveAuthCode', 'updatedAt']);
+
+        allow delete: if isValidId(teamId) && docId == 'security' &&
+          isVerified() && (isTeamOwner(teamId) || isAdmin());
+      }
+
+      match /leaveAuthorizations/{memberUid} {
+        allow get: if isValidId(teamId) && isValidId(memberUid) &&
+          (isOwner(memberUid) || isTeamOwner(teamId) || isAdmin());
+        allow list: if false;
+
+        allow create: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() &&
+          isOwner(memberUid) &&
+          isTeamMember(teamId) &&
+          isValidLeaveAuthorization(incoming()) &&
+          incoming().uid == memberUid &&
+          incoming().teamId == teamId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/private/security) &&
+          incoming().code == get(/databases/$(database)/documents/teams/$(teamId)/private/security).data.leaveAuthCode;
+
+        allow update: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() &&
+          isOwner(memberUid) &&
+          isTeamMember(teamId) &&
+          isValidLeaveAuthorization(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().teamId == existing().teamId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/private/security) &&
+          incoming().code == get(/databases/$(database)/documents/teams/$(teamId)/private/security).data.leaveAuthCode;
+
+        allow delete: if isValidId(teamId) && isValidId(memberUid) &&
+          isVerified() && (isOwner(memberUid) || isTeamOwner(teamId) || isAdmin());
+      }
+
       match /members/{memberUid} {
         allow get: if isValidId(teamId) && isValidId(memberUid) &&
           (isTeamMember(teamId) || isOwner(memberUid) || isAdmin());
@@ -581,7 +656,17 @@ service cloud.firestore {
           );
 
         allow delete: if isValidId(teamId) && isValidId(memberUid) &&
-          isVerified() && (isOwner(memberUid) || isTeamOwner(teamId) || isAdmin());
+          isVerified() && (
+            isTeamOwner(teamId) ||
+            isAdmin() ||
+            (
+              isOwner(memberUid) &&
+              exists(/databases/$(database)/documents/teams/$(teamId)/private/security) &&
+              exists(/databases/$(database)/documents/teams/$(teamId)/leaveAuthorizations/$(memberUid)) &&
+              get(/databases/$(database)/documents/teams/$(teamId)/leaveAuthorizations/$(memberUid)).data.code ==
+                get(/databases/$(database)/documents/teams/$(teamId)/private/security).data.leaveAuthCode
+            )
+          );
       }
 
       match /brands/{brandId} {

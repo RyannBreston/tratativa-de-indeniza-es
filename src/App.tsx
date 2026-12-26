@@ -44,6 +44,7 @@ import {
   deleteClaimFromCloud,
   deleteCreditUsageFromCloud,
   joinTeamByInviteCode,
+  leaveTeamWithAuthCode,
   loadOrCreateUserProfile,
   loadTeamInfoAndMembers,
   loadWorkspaceFromCloud,
@@ -1855,6 +1856,22 @@ export default function App() {
     );
   };
 
+  const handleLeaveTeamWithCode = async (authCode: string) => {
+    if (!firebaseUser || !teamInfo) return;
+    await leaveTeamWithAuthCode(teamInfo.id, firebaseUser.uid, authCode);
+    const updatedProfile: UserProfileData = { ...userProfile, activeTeamId: '' };
+    setUserProfile(updatedProfile);
+    setTeamInfo(null);
+    setTeamMembers([]);
+    setIsSyncingCloud(true);
+    try {
+      await hydratePersonalWorkspace(firebaseUser, updatedProfile);
+      showToast('Você saiu da equipe compartilhada com autorização.', 'info');
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
   const handleRemoveTeamMember = async (memberUid: string) => {
     if (!firebaseUser || !teamInfo) return;
     await removeTeamMember(teamInfo.id, memberUid, firebaseUser.uid);
@@ -2251,6 +2268,7 @@ export default function App() {
         onRegenerateInviteCode={handleRegenerateInviteCode}
         onUpdateMemberRole={handleUpdateTeamMemberRole}
         onRemoveTeamMember={handleRemoveTeamMember}
+        onLeaveTeamWithCode={handleLeaveTeamWithCode}
         onSwitchToPersonal={handleSwitchToPersonal}
         onSignOut={handleSignOutUser}
       />

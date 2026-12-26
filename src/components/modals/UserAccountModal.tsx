@@ -29,6 +29,10 @@ import {
   updatePassword,
 } from 'firebase/auth';
 import { auth } from '../../firebase';
+import {
+  getOrCreateTeamLeaveCode,
+  regenerateTeamLeaveCode,
+} from '../../services/firestoreSync';
 import type { TeamInfo, TeamMember, ToastType, UserProfileData } from '../../types/indemnity';
 
 interface UserAccountModalProps {
@@ -49,6 +53,7 @@ interface UserAccountModalProps {
   onRegenerateInviteCode: () => Promise<void>;
   onUpdateMemberRole?: (memberUid: string, role: 'admin' | 'member') => Promise<void>;
   onRemoveTeamMember: (memberUid: string) => Promise<void>;
+  onLeaveTeamWithCode?: (authCode: string) => Promise<void>;
   onSwitchToPersonal: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
@@ -71,6 +76,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   onRegenerateInviteCode,
   onUpdateMemberRole,
   onRemoveTeamMember,
+  onLeaveTeamWithCode,
   onSwitchToPersonal,
   onSignOut,
 }) => {
@@ -91,13 +97,18 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [resettingMemberUid, setResettingMemberUid] = useState<string | null>(null);
 
-  // Team creation / join states
+  // Team creation / join / leave auth states
   const [newTeamName, setNewTeamName] = useState('');
   const [migrateToTeam, setMigrateToTeam] = useState(true);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [leaveAuthCode, setLeaveAuthCode] = useState<string>('');
+  const [leaveCodeLoading, setLeaveCodeLoading] = useState(false);
+  const [copiedLeaveCode, setCopiedLeaveCode] = useState(false);
+  const [showLeaveForm, setShowLeaveForm] = useState(false);
+  const [leaveCodeInput, setLeaveCodeInput] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,7 +123,33 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setConfirmNewPassword('');
     setPasswordError(null);
     setPasswordSuccess(null);
+    setShowLeaveForm(false);
+    setLeaveCodeInput('');
   }, [isOpen, userProfile]);
+
+  const activeTeamId = teamInfo?.id || '';
+  const isOwnerOfTeam = Boolean(teamInfo && teamInfo.ownerId === userProfile.uid);
+
+  useEffect(() => {
+    if (!isOpen || !activeTeamId || !isOwnerOfTeam || section !== 'team') return;
+    let cancelled = false;
+    setLeaveCodeLoading(true);
+    void getOrCreateTeamLeaveCode(activeTeamId)
+      .then((code) => {
+        if (!cancelled) setLeaveAuthCode(code);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTeamError('Não foi possível carregar o código de autorização de saída.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLeaveCodeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTeamId, isOwnerOfTeam, section]);
 
   if (!isOpen) return null;
 
@@ -296,6 +333,61 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
       window.setTimeout(() => setCopiedCode(false), 2000);
     } catch {
       // Clipboard fallback not needed; user sees code directly
+    }
+  };
+
+  const handleCopyLeaveCode = async () => {
+    if (!leaveAuthCode) return;
+    try {
+      await navigator.clipboard.writeText(leaveAuthCode);
+      setCopiedLeaveCode(true);
+      window.setTimeout(() => setCopiedLeaveCode(false), 2000);
+    } catch {
+      // User sees code directly
+    }
+  };
+
+  const handleRegenerateLeaveCode = async () => {
+    if (!teamInfo) return;
+    setTeamBusy(true);
+    setTeamError(null);
+    try {
+      const nextCode = await regenerateTeamLeaveCode(teamInfo.id);
+      setLeaveAuthCode(nextCode);
+      onNotify?.(`Novo código de saída gerado: ${nextCode}`, 'success');
+    } catch (err) {
+      setTeamError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar um novo código de autorização de saída.'
+      );
+    } finally {
+      setTeamBusy(false);
+    }
+  };
+
+  const handleConfirmLeaveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = leaveCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length < 6) {
+      setTeamError('Digite o código de autorização fornecido pelo administrador proprietário.');
+      return;
+    }
+    if (!onLeaveTeamWithCode) return;
+    setTeamBusy(true);
+    setTeamError(null);
+    try {
+      await onLeaveTeamWithCode(clean);
+      setShowLeaveForm(false);
+      setLeaveCodeInput('');
+    } catch (err) {
+      setTeamError(
+        err instanceof Error
+          ? err.message
+          : 'Código de autorização inválido. Solicite o código ao administrador proprietário.'
+      );
+    } finally {
+      setTeamBusy(false);
     }
   };
 
@@ -692,6 +784,52 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Owner-Only Leave Authorization Code */}
+                  {isTeamOwner && (
+                    <div className="pt-2.5 border-t border-indigo-400/20 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                        <span>Código de Autorização para Saída (somente proprietário)</span>
+                      </span>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Exigido para que qualquer membro saia da equipe. Gere um novo código após liberar alguém.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/40 font-mono text-sm font-bold tracking-widest text-amber-900 dark:text-amber-200 select-all">
+                          {leaveCodeLoading ? '••••••••' : leaveAuthCode || '--------'}
+                        </code>
+                        <button
+                          type="button"
+                          disabled={!leaveAuthCode || leaveCodeLoading}
+                          onClick={handleCopyLeaveCode}
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          {copiedLeaveCode ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>Copiado</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copiar</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={teamBusy || leaveCodeLoading}
+                          onClick={() => void handleRegenerateLeaveCode()}
+                          title="Gerar novo código de saída (invalida o código anterior)"
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
+                          <span>Novo Código</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Members List */}
@@ -810,18 +948,66 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   </div>
                 </div>
 
+                {/* Non-owner inline leave authorization form */}
+                {!isTeamOwner && showLeaveForm && (
+                  <form
+                    onSubmit={handleConfirmLeaveSubmit}
+                    className="p-3.5 rounded-2xl bg-rose-500/8 border border-rose-400/30 space-y-2.5"
+                  >
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="leaveTeamAuthCodeInput"
+                        className="text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Código de autorização para sair da equipe</span>
+                      </label>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Por segurança, sair da equipe exige o código fornecido pelo administrador proprietário.
+                      </p>
+                    </div>
+                    <input
+                      id="leaveTeamAuthCodeInput"
+                      type="text"
+                      value={leaveCodeInput}
+                      onChange={(e) => setLeaveCodeInput(e.target.value.toUpperCase())}
+                      maxLength={24}
+                      placeholder="Digite o código (ex: S7K4M9QP)"
+                      className="glass-input w-full px-3 py-2 text-xs sm:text-sm font-mono uppercase tracking-wider"
+                    />
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={teamBusy}
+                        onClick={() => {
+                          setShowLeaveForm(false);
+                          setLeaveCodeInput('');
+                          setTeamError(null);
+                        }}
+                        className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={teamBusy}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>{teamBusy ? 'Validando...' : 'Confirmar Saída'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
                   {!isTeamOwner ? (
                     <button
                       type="button"
                       disabled={teamBusy}
-                      onClick={async () => {
-                        setTeamBusy(true);
-                        try {
-                          await onRemoveTeamMember(userProfile.uid);
-                        } finally {
-                          setTeamBusy(false);
-                        }
+                      onClick={() => {
+                        setTeamError(null);
+                        setShowLeaveForm((v) => !v);
                       }}
                       className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
                     >
