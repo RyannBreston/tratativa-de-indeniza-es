@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { Download, Printer, RotateCcw } from 'lucide-react';
 import { PHYSICAL_STATUSES, type Brand, type Claim } from '../types/indemnity';
 import {
   formatCurrency,
@@ -10,6 +10,7 @@ import {
 import { StatusBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 import { TeamProductivityCard } from './TeamProductivityCard';
+import { BrandPerformanceCard } from './BrandPerformanceCard';
 
 interface ReportTabProps {
   brands: Brand[];
@@ -173,6 +174,27 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
   const now = new Date();
 
+  const hasActiveFilters =
+    storeFilter !== 'ALL' ||
+    brandFilter !== 'ALL' ||
+    originFilter !== 'ALL' ||
+    physicalStatusFilter !== 'ALL' ||
+    reportStatusFilter !== 'ALL' ||
+    paymentFilter !== 'ALL' ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo);
+
+  const handleClearFilters = () => {
+    setStoreFilter('ALL');
+    setBrandFilter('ALL');
+    setOriginFilter('ALL');
+    setPhysicalStatusFilter('ALL');
+    onReportStatusFilterChange('ALL');
+    setPaymentFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+  };
+
   return (
     <section className="space-y-6 view-animate">
       {/* Controls (Hidden on Print) */}
@@ -187,6 +209,16 @@ export const ReportTab: React.FC<ReportTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="apple-btn-secondary px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Limpar Filtros</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportCsv}
@@ -398,6 +430,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
         {/* Recovery vs Loss Comparison */}
         <RecoveryVsLossCard claims={filteredList} compact />
+
+        {/* Brand Performance Summary */}
+        <BrandPerformanceCard brands={brands} claims={filteredList} />
 
         {/* Team Collaborator Productivity */}
         <TeamProductivityCard claims={filteredList} />

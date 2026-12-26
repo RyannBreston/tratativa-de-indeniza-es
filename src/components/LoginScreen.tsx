@@ -16,7 +16,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Footprints,
   KeyRound,
   Lock,
   LogOut,
@@ -29,6 +28,7 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { auth } from '../firebase';
 import { GitHubIcon } from './GitHubDevSeal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -243,9 +243,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Top Bar (Brand + PWA Install + Theme Toggle) */}
       <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4 animate-fade-slide-up motion-reduce:animate-none">
         <div className="group flex items-center gap-3 cursor-default">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3 group-hover:shadow-lg group-hover:shadow-blue-500/35">
-            <Footprints className="w-5 h-5 transition-transform duration-300 group-hover:scale-105" />
-          </div>
+          <BrandLogo className="w-10 h-10 shrink-0 drop-shadow-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:-rotate-3" />
           <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap transition-colors duration-200 group-hover:text-sky-700 dark:group-hover:text-sky-300">
             Tratativa de Indenizações
           </span>

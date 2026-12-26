@@ -19,7 +19,7 @@ export default defineConfig(() => {
           short_name: 'Indenizações',
           description:
             'Gestão calçadista de indenizações, códigos SETA, NFDs, garantia CDC, equipe da loja e relatórios.',
-          theme_color: '#0284c7',
+          theme_color: '#0b1220',
           background_color: '#eef2f9',
           display: 'standalone',
           orientation: 'any',

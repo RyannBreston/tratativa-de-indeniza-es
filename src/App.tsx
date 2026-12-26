@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Footprints } from 'lucide-react';
+import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet } from 'lucide-react';
+import { BrandLogo } from './components/BrandLogo';
 import { auth } from './firebase';
 import type {
   Brand,
@@ -1953,9 +1954,7 @@ export default function App() {
         </div>
         <div className="min-h-screen flex items-center justify-center p-6">
           <div className="liquid-glass px-8 py-7 flex flex-col items-center gap-3 text-center">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md">
-              <Footprints className="w-5 h-5" />
-            </div>
+            <BrandLogo className="w-12 h-12 drop-shadow-md" />
             <p className="text-sm font-bold text-slate-900 dark:text-white">
               Carregando sessão do usuário...
             </p>
@@ -2084,6 +2083,7 @@ export default function App() {
             claims={claims}
             creditUsages={creditUsages}
             activeClaimId={detailClaimId}
+            onNotify={showToast}
             onGoToApprovedReport={() => {
               setReportStatusFilter('Aprovada');
               setActiveTab('report');

@@ -1,7 +1,8 @@
 import React from 'react';
-import { Sun, Moon, Plus, Footprints, Users, Bell } from 'lucide-react';
+import { Sun, Moon, Plus, Users, Bell } from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 import { PWAInstallButton } from './PWAInstallButton';
+import { BrandLogo } from './BrandLogo';
 
 interface HeaderProps {
   activeTab: TabId;
@@ -65,9 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto liquid-glass px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
         {/* Zone 1: Brand Title */}
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 shrink-0">
-            <Footprints className="w-4.5 h-4.5" />
-          </div>
+          <BrandLogo className="w-9 h-9 shrink-0 drop-shadow-md" />
           <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
             Tratativa de Indenizações
           </span>

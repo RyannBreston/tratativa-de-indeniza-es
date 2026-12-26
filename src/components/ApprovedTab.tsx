@@ -9,6 +9,7 @@ import {
   Plus,
   Lock,
   Pencil,
+  Download,
 } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../types/indemnity';
 import {
@@ -32,6 +33,7 @@ interface ApprovedTabProps {
   onOpenDetailModal: (claimId: string) => void;
   onSendWhatsApp: (claimId: string) => void;
   onPrintBoxLabel: (claimId: string) => void;
+  onNotify?: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }
 
 export const ApprovedTab: React.FC<ApprovedTabProps> = ({
@@ -47,6 +49,7 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
   onOpenDetailModal,
   onSendWhatsApp,
   onPrintBoxLabel,
+  onNotify,
 }) => {
   const [onlyWithBalance, setOnlyWithBalance] = useState(false);
   const approvedClaims = useMemo(
@@ -114,6 +117,109 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
       accent: 'text-slate-600 dark:text-slate-300',
     },
   ];
+
+  const handleExportCreditLedgerCsv = () => {
+    if (brands.length === 0) {
+      onNotify?.('Cadastre uma marca antes de exportar o extrato de créditos.', 'warning');
+      return;
+    }
+
+    const headers = [
+      'Marca',
+      'Codigo SETA',
+      'CNPJ',
+      'Tipo',
+      'Data',
+      'Referencia / Pedido',
+      'Valor (BRL)',
+    ];
+
+    const formatCsvNum = (n: number) => Number(n || 0).toFixed(2).replace('.', ',');
+    const rows: string[] = [];
+
+    for (const { brand: b, summary } of brandSummaries) {
+      if (summary.totalApproved <= 0 && summary.usages.length === 0) continue;
+
+      rows.push(
+        [
+          b.name,
+          b.setaCode || '',
+          b.cnpj || '',
+          'SALDO_APROVADO',
+          '',
+          'Total de créditos aprovados',
+          formatCsvNum(summary.totalApproved),
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(';')
+      );
+
+      for (const u of summary.usages) {
+        rows.push(
+          [
+            b.name,
+            b.setaCode || '',
+            b.cnpj || '',
+            'ABATIMENTO',
+            formatDateBR(u.date),
+            u.ref,
+            formatCsvNum(-Math.abs(Number(u.amount) || 0)),
+          ]
+            .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+            .join(';')
+        );
+      }
+
+      if (summary.paidPixDirectly > 0) {
+        rows.push(
+          [
+            b.name,
+            b.setaCode || '',
+            b.cnpj || '',
+            'PAGO_PIX',
+            '',
+            'Pagamentos diretos via PIX',
+            formatCsvNum(-Math.abs(summary.paidPixDirectly)),
+          ]
+            .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+            .join(';')
+        );
+      }
+
+      rows.push(
+        [
+          b.name,
+          b.setaCode || '',
+          b.cnpj || '',
+          'SALDO_LIVRE',
+          '',
+          'Saldo disponível para abatimento',
+          formatCsvNum(summary.availableBalance),
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(';')
+      );
+    }
+
+    if (rows.length === 0) {
+      onNotify?.('Não há créditos ou abatimentos para exportar.', 'warning');
+      return;
+    }
+
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `extrato_carteira_creditos_${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onNotify?.('Extrato da carteira exportado em CSV com sucesso!', 'success');
+  };
 
   return (
     <section className="space-y-6 view-animate">
@@ -184,14 +290,24 @@ export const ApprovedTab: React.FC<ApprovedTabProps> = ({
               Acompanhe quanto de crédito aprovado já foi descontado em pedidos/duplicatas e qual o saldo livre disponível.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenCreditUsageModal()}
-            className="apple-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Registrar Abatimento / Uso de Crédito</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handleExportCreditLedgerCsv}
+              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Exportar Extrato CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenCreditUsageModal()}
+              className="apple-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Registrar Abatimento / Uso de Crédito</span>
+            </button>
+          </div>
         </div>
 
         {brands.length > 0 && (
