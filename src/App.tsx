@@ -54,8 +54,11 @@ import {
   saveCreditUsageToCloud,
   subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
+  updateClaimNfdInCloud,
   updateClaimPhotosInCloud,
+  updateClaimPhysicalStatusInCloud,
   updateClaimStatusInCloud,
+  updateClaimTimelineInCloud,
   requestClaimDeletionInCloud,
   clearClaimDeletionRequestInCloud,
   updateTeamMemberRole,
@@ -596,10 +599,15 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
-      const isPhotoAction = actionLabel === 'Enviar fotos' || actionLabel === 'Remover foto';
+      const isNarrowAllowedAction =
+        actionLabel === 'Enviar fotos' ||
+        actionLabel === 'Remover foto' ||
+        actionLabel === 'Anexar NFD' ||
+        actionLabel === 'Atualizar destino físico' ||
+        actionLabel === 'Registrar histórico';
       showToast(
-        isPhotoAction
-          ? `${actionLabel}: sem permissão para atualizar os anexos desta tratativa. Verifique seu login e tente novamente.`
+        isNarrowAllowedAction
+          ? `${actionLabel}: sem permissão para atualizar este registro. Verifique seu login e tente novamente.`
           : `${actionLabel}: operação bloqueada pelas regras de segurança (dados financeiros/status de tratativas "Paga / Creditada" são protegidos após liquidação).`,
         'warning'
       );
@@ -763,16 +771,18 @@ export default function App() {
   const appendTimelineEntry = (claimId: string, text: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
-    const actorName = userProfile.displayName || undefined;
+    const cleanText = text.trim();
+    if (!cleanText) return;
+    const actorName = (userProfile.displayName || firebaseUser?.email || 'Operador').trim();
+    const stampedText = cleanText.startsWith('[') ? cleanText : `[${actorName}]: ${cleanText}`;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
-    timeline.unshift({ at: formatNowTimestampBR(), text });
+    timeline.unshift({ at: formatNowTimestampBR(), text: stampedText });
     const updatedClaim: Claim = { ...target, timeline, updatedByName: actorName };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
     if (workspaceTarget) {
-      void updateClaimStatusInCloud(
+      void updateClaimTimelineInCloud(
         workspaceTarget,
         claimId,
-        target.status,
         timeline,
         actorName
       ).catch((err) => syncErrorToast('Registrar histórico', err));
@@ -960,6 +970,34 @@ export default function App() {
     showToast(`Forma de pagamento atualizada: ${paymentMethod}`, 'success');
   };
 
+  const handleQuickPhysicalStatusChange = (claimId: string, physicalStatus: string) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Destino físico alterado para "${physicalStatus}"${actorName ? ` por ${actorName}` : ''}.`,
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      physicalStatus,
+      timeline,
+      updatedByName: actorName,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void updateClaimPhysicalStatusInCloud(
+        workspaceTarget,
+        claimId,
+        physicalStatus,
+        timeline,
+        actorName
+      ).catch((err) => syncErrorToast('Atualizar destino físico', err));
+    }
+    showToast(`Destino físico atualizado: ${physicalStatus}`, 'success');
+  };
+
   const handleAttachNfdToClaim = (
     claimId: string,
     nfdFile: NfdFile,
@@ -972,7 +1010,7 @@ export default function App() {
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
       at: formatNowTimestampBR(),
-      text: `NFD anexada: ${nextNfdNumber || nfdFile.name} (${nfdFile.name}).`,
+      text: `NFD anexada/atualizada: ${nextNfdNumber || nfdFile.name} (${nfdFile.name})${actorName ? ` por ${actorName}` : ''}.`,
     });
     const updatedClaim: Claim = {
       ...target,
@@ -983,7 +1021,7 @@ export default function App() {
     };
     setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
     if (workspaceTarget) {
-      void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
+      void updateClaimNfdInCloud(workspaceTarget, updatedClaim, actorName)
         .then(handleAttachmentSyncResult)
         .catch((err) => syncErrorToast('Anexar NFD', err));
     }
@@ -2104,6 +2142,7 @@ export default function App() {
         onRequestDelete={handleRequestDeleteClaim}
         onClearDeleteRequest={handleClearDeleteRequest}
         onQuickStatusChange={handleQuickStatusChange}
+        onQuickPhysicalStatusChange={handleQuickPhysicalStatusChange}
         onQuickPaymentChange={handleQuickPaymentChange}
         onAttachNfd={handleAttachNfdToClaim}
         onAddPhotos={handleAddPhotosToClaim}

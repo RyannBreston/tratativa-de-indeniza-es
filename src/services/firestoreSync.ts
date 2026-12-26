@@ -821,6 +821,82 @@ export async function updateClaimPhotosInCloud(
   return syncClaimAttachmentsToCloud(target, claim);
 }
 
+export async function updateClaimNfdInCloud(
+  target: WorkspaceTarget,
+  claim: Claim,
+  updatedByName?: string
+): Promise<AttachmentSyncResult> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claim.id, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    nfdNumber: clampStr(claim.nfdNumber, 40),
+    hasNfdFile: Boolean(claim.nfdFile),
+    timeline: clampTimeline(claim.timeline),
+    updatedAt: serverTimestamp(),
+  };
+  const actor = clampStr(updatedByName ?? claim.updatedByName, 80);
+  if (actor) {
+    patch.updatedByName = actor;
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  return syncClaimAttachmentsToCloud(target, claim);
+}
+
+export async function updateClaimPhysicalStatusInCloud(
+  target: WorkspaceTarget,
+  claimId: string,
+  physicalStatus: string,
+  timeline: TimelineEntry[],
+  updatedByName?: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    physicalStatus: clampStr(physicalStatus, 100),
+    timeline: clampTimeline(timeline),
+    updatedAt: serverTimestamp(),
+  };
+  const actor = clampStr(updatedByName, 80);
+  if (actor) {
+    patch.updatedByName = actor;
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateClaimTimelineInCloud(
+  target: WorkspaceTarget,
+  claimId: string,
+  timeline: TimelineEntry[],
+  updatedByName?: string
+): Promise<void> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claimId, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
+    timeline: clampTimeline(timeline),
+    updatedAt: serverTimestamp(),
+  };
+  const actor = clampStr(updatedByName, 80);
+  if (actor) {
+    patch.updatedByName = actor;
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateClaimStatusInCloud(
   target: WorkspaceTarget,
   claimId: string,

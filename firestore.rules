@@ -400,6 +400,9 @@ service cloud.firestore {
             (
               isOwner(userId) && (
                 incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
                 (
                   existing().status != 'Paga / Creditada' &&
                   (
@@ -639,6 +642,9 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
             (
               (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin()) &&
               (

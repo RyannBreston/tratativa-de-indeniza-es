@@ -18,6 +18,7 @@ import {
 import {
   CLAIM_STATUSES,
   PAYMENT_METHODS,
+  PHYSICAL_STATUSES,
   type Brand,
   type Claim,
   type ClaimPhoto,
@@ -49,6 +50,7 @@ interface ClaimDetailModalProps {
   onRequestDelete: (claimId: string, reason: string) => void;
   onClearDeleteRequest: (claimId: string, isAdminReject: boolean) => void;
   onQuickStatusChange: (claimId: string, status: ClaimStatus) => void;
+  onQuickPhysicalStatusChange: (claimId: string, physicalStatus: string) => void;
   onQuickPaymentChange: (claimId: string, paymentMethod: string) => void;
   onAttachNfd: (claimId: string, nfdFile: NfdFile, nfdNumber?: string) => void;
   onAddPhotos?: (claimId: string, newPhotos: ClaimPhoto[]) => void;
@@ -78,6 +80,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   onRequestDelete,
   onClearDeleteRequest,
   onQuickStatusChange,
+  onQuickPhysicalStatusChange,
   onQuickPaymentChange,
   onAttachNfd,
   onAddPhotos,
@@ -433,14 +436,31 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         </div>
 
         {/* Physical Status */}
-        <div className="p-3.5 rounded-2xl bg-cyan-500/8 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span className="font-bold text-cyan-800 dark:text-cyan-200">
+        <div className="p-3.5 rounded-2xl bg-cyan-500/8 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <label
+              htmlFor="detailQuickPhysicalStatusSelect"
+              className="font-bold text-cyan-800 dark:text-cyan-200 whitespace-nowrap"
+            >
               Destino Físico do Calçado:
-            </span>
-            <span className="ml-1 font-semibold">
-              {claim.physicalStatus || 'Aguardando coleta na loja'}
-            </span>
+            </label>
+            <select
+              id="detailQuickPhysicalStatusSelect"
+              value={claim.physicalStatus || 'Aguardando coleta na loja'}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next !== (claim.physicalStatus || 'Aguardando coleta na loja')) {
+                  onQuickPhysicalStatusChange(claim.id, next);
+                }
+              }}
+              className="glass-input px-2.5 py-1.5 text-xs font-semibold"
+            >
+              {PHYSICAL_STATUSES.map((ps) => (
+                <option key={ps} value={ps}>
+                  {ps}
+                </option>
+              ))}
+            </select>
           </div>
           {claim.trackingCode && (
             <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
@@ -658,7 +678,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         <div className="p-4 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-slate-600 dark:text-slate-300">
-              Linha do Tempo / Histórico de Cobranças
+              Linha do Tempo / Comentários &amp; Auditoria
             </h4>
             <span className="text-[11px] text-slate-400 tabular-nums">
               {timeline.length} registro(s)
@@ -669,14 +689,15 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               type="text"
               value={timelineNote}
               onChange={(e) => setTimelineNote(e.target.value)}
-              placeholder="Ex: Cobrado representante via WhatsApp, aguardando retorno..."
+              placeholder="Escreva um comentário livre ou atualização de cobrança..."
+              maxLength={200}
               className="glass-input flex-1 px-3 py-2 text-xs"
             />
             <button
               type="submit"
-              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold shrink-0"
+              className="apple-btn-primary px-3.5 py-2 text-xs font-semibold shrink-0"
             >
-              + Registrar
+              Comentar
             </button>
           </form>
           <div className="space-y-2 max-h-36 overflow-y-auto pr-1">

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   CLAIM_STATUSES,
+  PHYSICAL_STATUSES,
   type Brand,
   type Claim,
   type ClaimStatus,
@@ -89,6 +90,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 }) => {
   const [defectRankBrandId, setDefectRankBrandId] = useState<string>('ALL');
   const [originFilter, setOriginFilter] = useState<string>('ALL');
+  const [physicalStatusFilter, setPhysicalStatusFilter] = useState<string>('ALL');
   const [filterSlaOverdueOnly, setFilterSlaOverdueOnly] = useState(false);
   const [filterNoNfdOnly, setFilterNoNfdOnly] = useState(false);
   const [filterNoPaymentOnly, setFilterNoPaymentOnly] = useState(false);
@@ -101,6 +103,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   useEffect(() => {
     if (focusDeleteRequestsNonce > 0) {
       setOriginFilter('ALL');
+      setPhysicalStatusFilter('ALL');
       setFilterSlaOverdueOnly(false);
       setFilterNoNfdOnly(false);
       setFilterNoPaymentOnly(false);
@@ -304,6 +307,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         const matchesOrigin =
           originFilter === 'ALL' ||
           (c.originType || 'Estoque / Loja') === originFilter;
+        const matchesPhysicalStatus =
+          physicalStatusFilter === 'ALL' ||
+          (c.physicalStatus || 'Aguardando coleta na loja') === physicalStatusFilter;
         const matchesSla = !filterSlaOverdueOnly || slaInfo.isOverdue;
         const matchesNoNfd = !filterNoNfdOnly || (isApprovedOrPaid && !hasNfd);
         const matchesNoPayment =
@@ -320,6 +326,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           matchesStatus &&
           matchesPayment &&
           matchesOrigin &&
+          matchesPhysicalStatus &&
           matchesSla &&
           matchesNoNfd &&
           matchesNoPayment &&
@@ -337,6 +344,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     statusFilter,
     paymentFilter,
     originFilter,
+    physicalStatusFilter,
     filterSlaOverdueOnly,
     filterNoNfdOnly,
     filterNoPaymentOnly,
@@ -352,6 +360,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     statusFilter !== 'ALL' ||
     paymentFilter !== 'ALL' ||
     originFilter !== 'ALL' ||
+    physicalStatusFilter !== 'ALL' ||
     filterSlaOverdueOnly ||
     filterNoNfdOnly ||
     filterNoPaymentOnly ||
@@ -365,6 +374,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     onStatusFilterChange('ALL');
     onPaymentFilterChange('ALL');
     setOriginFilter('ALL');
+    setPhysicalStatusFilter('ALL');
     setFilterSlaOverdueOnly(false);
     setFilterNoNfdOnly(false);
     setFilterNoPaymentOnly(false);
@@ -635,7 +645,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <select
               value={originFilter}
               onChange={(e) => setOriginFilter(e.target.value)}
@@ -689,9 +699,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </select>
 
             <select
+              value={physicalStatusFilter}
+              onChange={(e) => setPhysicalStatusFilter(e.target.value)}
+              aria-label="Filtrar por destino físico"
+              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+            >
+              <option value="ALL">Todos os Destinos</option>
+              {PHYSICAL_STATUSES.map((ps) => (
+                <option key={ps} value={ps}>
+                  {ps}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={paymentFilter}
               onChange={(e) => onPaymentFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm col-span-2 sm:col-span-1"
+              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
             >
               <option value="ALL">Todas Formas Pgto</option>
               <option value="Abatimento em duplicatas pago">Abatimento em duplicatas pago</option>

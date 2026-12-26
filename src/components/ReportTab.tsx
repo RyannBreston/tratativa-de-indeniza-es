@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
-import type { Brand, Claim } from '../types/indemnity';
+import { PHYSICAL_STATUSES, type Brand, type Claim } from '../types/indemnity';
 import {
   formatCurrency,
   formatDateBR,
@@ -9,6 +9,7 @@ import {
 } from '../utils/storage';
 import { StatusBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
+import { TeamProductivityCard } from './TeamProductivityCard';
 
 interface ReportTabProps {
   brands: Brand[];
@@ -30,6 +31,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
   const [storeFilter, setStoreFilter] = useState('ALL');
   const [brandFilter, setBrandFilter] = useState('ALL');
   const [originFilter, setOriginFilter] = useState('ALL');
+  const [physicalStatusFilter, setPhysicalStatusFilter] = useState('ALL');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -40,9 +42,11 @@ export const ReportTab: React.FC<ReportTabProps> = ({
         const payMethod = c.paymentMethod || 'Aguardando definição';
         const storeName = c.storeName || 'Matriz';
         const originType = c.originType || 'Estoque / Loja';
+        const physicalStatus = c.physicalStatus || 'Aguardando coleta na loja';
         if (storeFilter !== 'ALL' && storeName !== storeFilter) return false;
         if (brandFilter !== 'ALL' && c.brandId !== brandFilter) return false;
         if (originFilter !== 'ALL' && originType !== originFilter) return false;
+        if (physicalStatusFilter !== 'ALL' && physicalStatus !== physicalStatusFilter) return false;
         if (reportStatusFilter !== 'ALL' && c.status !== reportStatusFilter) return false;
         if (paymentFilter !== 'ALL' && payMethod !== paymentFilter) return false;
         if (dateFrom && c.date < dateFrom) return false;
@@ -55,6 +59,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     storeFilter,
     brandFilter,
     originFilter,
+    physicalStatusFilter,
     reportStatusFilter,
     paymentFilter,
     dateFrom,
@@ -275,6 +280,24 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Destino Físico
+            </label>
+            <select
+              value={physicalStatusFilter}
+              onChange={(e) => setPhysicalStatusFilter(e.target.value)}
+              className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+            >
+              <option value="ALL">Todos os Destinos</option>
+              {PHYSICAL_STATUSES.map((ps) => (
+                <option key={ps} value={ps}>
+                  {ps}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
               Forma de Pagamento
             </label>
             <select
@@ -375,6 +398,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
         {/* Recovery vs Loss Comparison */}
         <RecoveryVsLossCard claims={filteredList} compact />
+
+        {/* Team Collaborator Productivity */}
+        <TeamProductivityCard claims={filteredList} />
 
         {/* Payment Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
