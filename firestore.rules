@@ -113,7 +113,8 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'slaDays', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'id', 'ownerId', 'teamId', 'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
-          'channelType', 'whatsapp', 'email', 'website', 'createdAt', 'updatedAt'
+          'channelType', 'whatsapp', 'email', 'website',
+          'repName', 'repPhone', 'brandNotes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -127,6 +128,9 @@ service cloud.firestore {
         (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 40)) &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('website' in data) || (data.website is string && data.website.size() <= 240)) &&
+        (!('repName' in data) || (data.repName is string && data.repName.size() <= 100)) &&
+        (!('repPhone' in data) || (data.repPhone is string && data.repPhone.size() <= 40)) &&
+        (!('brandNotes' in data) || (data.brandNotes is string && data.brandNotes.size() <= 600)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -384,7 +388,8 @@ service cloud.firestore {
               isOwner(userId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
-                'channelType', 'whatsapp', 'email', 'website', 'updatedAt'
+                'channelType', 'whatsapp', 'email', 'website',
+                'repName', 'repPhone', 'brandNotes', 'updatedAt'
               ])
             )
           );
@@ -704,7 +709,8 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'setaCode', 'cnpj', 'segment', 'slaDays',
-            'channelType', 'whatsapp', 'email', 'website', 'updatedAt'
+            'channelType', 'whatsapp', 'email', 'website',
+            'repName', 'repPhone', 'brandNotes', 'updatedAt'
           ]);
 
         allow delete: if isValidId(teamId) && isValidId(brandId) &&

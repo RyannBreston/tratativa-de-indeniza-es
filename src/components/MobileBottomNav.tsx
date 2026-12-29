@@ -1,0 +1,100 @@
+import React from 'react';
+import {
+  LayoutDashboard,
+  CheckCircle2,
+  Plus,
+  Tag,
+  BarChart3,
+} from 'lucide-react';
+import type { TabId } from '../types/indemnity';
+
+interface MobileBottomNavProps {
+  activeTab: TabId;
+  approvedCount: number;
+  brandsCount: number;
+  onSwitchTab: (tab: TabId) => void;
+  onOpenClaimModal: () => void;
+}
+
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+  activeTab,
+  approvedCount,
+  brandsCount,
+  onSwitchTab,
+  onOpenClaimModal,
+}) => {
+  const tabButtonClass = (isActive: boolean) =>
+    `flex-1 min-w-0 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors relative ${
+      isActive
+        ? 'text-sky-600 dark:text-sky-400'
+        : 'text-slate-500 dark:text-slate-400 active:text-slate-900 dark:active:text-white'
+    }`;
+
+  return (
+    <nav
+      aria-label="Navegação Mobile"
+      className="mobile-bottom-nav fixed bottom-0 inset-x-0 z-40 md:hidden px-2 pt-1.5 pb-safe no-print"
+    >
+      <div className="max-w-lg mx-auto flex items-center justify-between gap-1">
+        <button
+          type="button"
+          onClick={() => onSwitchTab('dashboard')}
+          className={tabButtonClass(activeTab === 'dashboard')}
+        >
+          <LayoutDashboard className="w-5 h-5" />
+          <span className="truncate">Painel</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSwitchTab('approved')}
+          className={tabButtonClass(activeTab === 'approved')}
+        >
+          <span className="relative">
+            <CheckCircle2 className="w-5 h-5" />
+            {approvedCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-emerald-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                {approvedCount > 99 ? '99+' : approvedCount}
+              </span>
+            )}
+          </span>
+          <span className="truncate">Aprovadas</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenClaimModal}
+          aria-label="Nova Tratativa"
+          className="apple-btn-primary -mt-5 w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-lg ring-4 ring-white/80 dark:ring-slate-900/80"
+        >
+          <Plus className="w-6 h-6" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSwitchTab('brands')}
+          className={tabButtonClass(activeTab === 'brands')}
+        >
+          <span className="relative">
+            <Tag className="w-5 h-5" />
+            {brandsCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-sky-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                {brandsCount > 99 ? '99+' : brandsCount}
+              </span>
+            )}
+          </span>
+          <span className="truncate">Marcas</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSwitchTab('report')}
+          className={tabButtonClass(activeTab === 'report')}
+        >
+          <BarChart3 className="w-5 h-5" />
+          <span className="truncate">Relatório</span>
+        </button>
+      </div>
+    </nav>
+  );
+};

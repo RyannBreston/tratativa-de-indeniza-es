@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Printer, RotateCcw } from 'lucide-react';
-import { PHYSICAL_STATUSES, type Brand, type Claim } from '../types/indemnity';
+import {
+  DEFECT_REASONS,
+  PHYSICAL_STATUSES,
+  type Brand,
+  type Claim,
+} from '../types/indemnity';
 import {
   formatCurrency,
   formatDateBR,
@@ -11,6 +16,7 @@ import { StatusBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 import { TeamProductivityCard } from './TeamProductivityCard';
 import { BrandPerformanceCard } from './BrandPerformanceCard';
+import { DefectBreakdownCard } from './DefectBreakdownCard';
 
 interface ReportTabProps {
   brands: Brand[];
@@ -33,9 +39,18 @@ export const ReportTab: React.FC<ReportTabProps> = ({
   const [brandFilter, setBrandFilter] = useState('ALL');
   const [originFilter, setOriginFilter] = useState('ALL');
   const [physicalStatusFilter, setPhysicalStatusFilter] = useState('ALL');
+  const [defectFilter, setDefectFilter] = useState('ALL');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+
+  const availableDefects = useMemo(() => {
+    const set = new Set<string>(DEFECT_REASONS);
+    claims.forEach((c) => {
+      if (c.reason && c.reason.trim()) set.add(c.reason.trim());
+    });
+    return Array.from(set);
+  }, [claims]);
 
   const filteredList = useMemo(() => {
     return claims
@@ -48,6 +63,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
         if (brandFilter !== 'ALL' && c.brandId !== brandFilter) return false;
         if (originFilter !== 'ALL' && originType !== originFilter) return false;
         if (physicalStatusFilter !== 'ALL' && physicalStatus !== physicalStatusFilter) return false;
+        if (defectFilter !== 'ALL' && (c.reason || '').trim() !== defectFilter) return false;
         if (reportStatusFilter !== 'ALL' && c.status !== reportStatusFilter) return false;
         if (paymentFilter !== 'ALL' && payMethod !== paymentFilter) return false;
         if (dateFrom && c.date < dateFrom) return false;
@@ -61,6 +77,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     brandFilter,
     originFilter,
     physicalStatusFilter,
+    defectFilter,
     reportStatusFilter,
     paymentFilter,
     dateFrom,
@@ -179,6 +196,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     brandFilter !== 'ALL' ||
     originFilter !== 'ALL' ||
     physicalStatusFilter !== 'ALL' ||
+    defectFilter !== 'ALL' ||
     reportStatusFilter !== 'ALL' ||
     paymentFilter !== 'ALL' ||
     Boolean(dateFrom) ||
@@ -189,6 +207,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     setBrandFilter('ALL');
     setOriginFilter('ALL');
     setPhysicalStatusFilter('ALL');
+    setDefectFilter('ALL');
     onReportStatusFilterChange('ALL');
     setPaymentFilter('ALL');
     setDateFrom('');
@@ -330,6 +349,24 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Defeito / Motivo
+            </label>
+            <select
+              value={defectFilter}
+              onChange={(e) => setDefectFilter(e.target.value)}
+              className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+            >
+              <option value="ALL">Todos os Defeitos</option>
+              {availableDefects.map((df) => (
+                <option key={df} value={df}>
+                  {df}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
               Forma de Pagamento
             </label>
             <select
@@ -433,6 +470,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
         {/* Brand Performance Summary */}
         <BrandPerformanceCard brands={brands} claims={filteredList} />
+
+        {/* Defect Incidence Ranking */}
+        <DefectBreakdownCard claims={filteredList} />
 
         {/* Team Collaborator Productivity */}
         <TeamProductivityCard claims={filteredList} />

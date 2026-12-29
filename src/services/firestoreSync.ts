@@ -69,6 +69,35 @@ function clampTimeline(timeline: TimelineEntry[] | undefined): TimelineEntry[] {
     }));
 }
 
+function isTransientFirestoreError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes('unavailable') ||
+    msg.includes('deadline-exceeded') ||
+    msg.includes('aborted') ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('network') ||
+    msg.includes('offline')
+  );
+}
+
+async function withTransientRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxAttempts && isTransientFirestoreError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 650 * attempt));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
+}
+
 function generateInviteCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
@@ -108,6 +137,9 @@ function toBrandPayload(target: WorkspaceTarget, brand: Brand, isCreate: boolean
     whatsapp: clampStr(brand.whatsapp, 40),
     email: clampStr(brand.email, 160),
     website: clampStr(brand.website, 240),
+    repName: clampStr(brand.repName, 100),
+    repPhone: clampStr(brand.repPhone, 40),
+    brandNotes: clampStr(brand.brandNotes, 600),
     updatedAt: serverTimestamp(),
   };
   if (target.kind === 'team') {
@@ -212,6 +244,9 @@ function mapDocToBrand(id: string, raw: DocumentData): Brand {
     whatsapp: String(raw.whatsapp || ''),
     email: String(raw.email || ''),
     website: String(raw.website || ''),
+    repName: String(raw.repName || ''),
+    repPhone: String(raw.repPhone || ''),
+    brandNotes: String(raw.brandNotes || ''),
   };
 }
 
@@ -471,37 +506,20 @@ export async function loadWorkspaceFromCloud(target: WorkspaceTarget): Promise<{
   const filter = workspaceFilterConstraint(target);
   const prefix = workspacePathPrefix(target);
 
-  let brandDocs;
-  try {
-    brandDocs = await getDocs(query(collection(db, rootCol, rootId, 'brands'), filter, limit(200)));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, `${prefix}/brands`);
-  }
-
-  let claimDocs;
-  try {
-    claimDocs = await getDocs(query(collection(db, rootCol, rootId, 'claims'), filter, limit(300)));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, `${prefix}/claims`);
-  }
-
-  let usageDocs;
-  try {
-    usageDocs = await getDocs(
-      query(collection(db, rootCol, rootId, 'creditUsages'), filter, limit(300))
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, `${prefix}/creditUsages`);
-  }
-
-  let attachmentDocs;
-  try {
-    attachmentDocs = await getDocs(
-      query(collection(db, rootCol, rootId, 'attachments'), filter, limit(400))
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, `${prefix}/attachments`);
-  }
+  const [brandDocs, claimDocs, usageDocs, attachmentDocs] = await Promise.all([
+    withTransientRetry(() =>
+      getDocs(query(collection(db, rootCol, rootId, 'brands'), filter, limit(200)))
+    ).catch((error) => handleFirestoreError(error, OperationType.LIST, `${prefix}/brands`)),
+    withTransientRetry(() =>
+      getDocs(query(collection(db, rootCol, rootId, 'claims'), filter, limit(300)))
+    ).catch((error) => handleFirestoreError(error, OperationType.LIST, `${prefix}/claims`)),
+    withTransientRetry(() =>
+      getDocs(query(collection(db, rootCol, rootId, 'creditUsages'), filter, limit(300)))
+    ).catch((error) => handleFirestoreError(error, OperationType.LIST, `${prefix}/creditUsages`)),
+    withTransientRetry(() =>
+      getDocs(query(collection(db, rootCol, rootId, 'attachments'), filter, limit(400)))
+    ).catch((error) => handleFirestoreError(error, OperationType.LIST, `${prefix}/attachments`)),
+  ]);
 
   const brands = brandDocs.docs.map((d) => mapDocToBrand(d.id, d.data()));
   const rawClaims = claimDocs.docs.map((d) => mapDocToClaim(d.id, d.data()));
@@ -510,6 +528,73 @@ export async function loadWorkspaceFromCloud(target: WorkspaceTarget): Promise<{
   const creditUsages = usageDocs.docs.map((d) => mapDocToCreditUsage(d.id, d.data()));
 
   return { brands, claims, creditUsages, attachmentsMap };
+}
+
+export function subscribePersonalWorkspace(
+  uid: string,
+  callbacks: {
+    onBrands: (brands: Brand[]) => void;
+    onClaims: (claims: Claim[], attachmentsMap: HydratedAttachmentsMap) => void;
+    onCreditUsages: (usages: CreditUsage[]) => void;
+    onError: (err: unknown) => void;
+  }
+): Unsubscribe {
+  const safeUid = sanitizeId(uid, 'user');
+  const filter = where('ownerId', '==', safeUid);
+
+  let latestRawClaims: Claim[] = [];
+  let latestAttachments: HydratedAttachmentsMap = new Map();
+  let hasClaimsSnap = false;
+
+  const emitClaims = () => {
+    if (!hasClaimsSnap) return;
+    callbacks.onClaims(
+      hydrateClaimsWithAttachments(latestRawClaims, latestAttachments),
+      latestAttachments
+    );
+  };
+
+  const unsubBrands = onSnapshot(
+    query(collection(db, 'users', safeUid, 'brands'), filter, limit(200)),
+    (snap) => {
+      callbacks.onBrands(snap.docs.map((d) => mapDocToBrand(d.id, d.data())));
+    },
+    callbacks.onError
+  );
+
+  const unsubClaims = onSnapshot(
+    query(collection(db, 'users', safeUid, 'claims'), filter, limit(300)),
+    (snap) => {
+      latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
+      hasClaimsSnap = true;
+      emitClaims();
+    },
+    callbacks.onError
+  );
+
+  const unsubAttachments = onSnapshot(
+    query(collection(db, 'users', safeUid, 'attachments'), filter, limit(400)),
+    (snap) => {
+      latestAttachments = buildAttachmentsMap(snap.docs);
+      emitClaims();
+    },
+    callbacks.onError
+  );
+
+  const unsubUsages = onSnapshot(
+    query(collection(db, 'users', safeUid, 'creditUsages'), filter, limit(300)),
+    (snap) => {
+      callbacks.onCreditUsages(snap.docs.map((d) => mapDocToCreditUsage(d.id, d.data())));
+    },
+    callbacks.onError
+  );
+
+  return () => {
+    unsubBrands();
+    unsubClaims();
+    unsubAttachments();
+    unsubUsages();
+  };
 }
 
 export function subscribeTeamWorkspace(
@@ -638,6 +723,28 @@ export async function saveBrandToCloud(
     }
   } catch (error) {
     handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function saveBrandsBatchToCloud(
+  target: WorkspaceTarget,
+  brands: Brand[]
+): Promise<void> {
+  if (brands.length === 0) return;
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const prefix = workspacePathPrefix(target);
+  for (let i = 0; i < brands.length; i += 400) {
+    const chunk = brands.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((b) => {
+      const { safeId, payload } = toBrandPayload(target, b, true);
+      batch.set(doc(db, rootCol, rootId, 'brands', safeId), payload);
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${prefix}/brands`);
+    }
   }
 }
 

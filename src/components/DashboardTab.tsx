@@ -7,6 +7,7 @@ import {
   Search,
   LayoutGrid,
   Columns3,
+  Table2,
   Truck,
   X,
   AlertTriangle,
@@ -35,6 +36,7 @@ import {
   getSkuRecurrenceMap,
 } from '../utils/storage';
 import { ClaimCard } from './ClaimCard';
+import { ClaimTableView } from './ClaimTableView';
 import { SlaBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 
@@ -851,6 +853,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => onViewModeChange('table')}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Tabela</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onViewModeChange('kanban')}
                 className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors ${
                   viewMode === 'kanban'
@@ -1050,8 +1064,22 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
       )}
 
-      {/* Claims Grid OR Kanban */}
-      {viewMode === 'grid' ? (
+      {/* Claims Grid, Table OR Kanban */}
+      {viewMode === 'table' ? (
+        <ClaimTableView
+          claims={filteredClaims}
+          brands={brands}
+          skuMap={skuMap}
+          selectedIdSet={selectedIdSet}
+          activeClaimId={activeClaimId}
+          onToggleSelect={toggleSelectClaim}
+          onSelectAll={selectAllFiltered}
+          onClearSelection={clearSelection}
+          onOpenDetail={onOpenDetailModal}
+          onSendWhatsApp={onSendWhatsApp}
+          onPrintBoxLabel={onPrintBoxLabel}
+        />
+      ) : viewMode === 'grid' ? (
         filteredClaims.length === 0 ? (
           <div className="liquid-glass p-12 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">

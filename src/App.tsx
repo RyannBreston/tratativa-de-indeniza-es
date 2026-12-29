@@ -51,9 +51,11 @@ import {
   loadWorkspaceFromCloud,
   regenerateTeamInviteCode,
   removeTeamMember,
+  saveBrandsBatchToCloud,
   saveBrandToCloud,
   saveClaimToCloud,
   saveCreditUsageToCloud,
+  subscribePersonalWorkspace,
   subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
   updateClaimNfdInCloud,
@@ -71,6 +73,7 @@ import {
 import { ToastContainer } from './components/ToastContainer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { Header } from './components/Header';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { LoginScreen } from './components/LoginScreen';
 import { DashboardTab } from './components/DashboardTab';
 import { ApprovedTab } from './components/ApprovedTab';
@@ -84,6 +87,7 @@ import {
 import { BrandFormModal } from './components/modals/BrandFormModal';
 import { ClaimDetailModal } from './components/modals/ClaimDetailModal';
 import { DiscardReasonModal } from './components/modals/DiscardReasonModal';
+import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { UserAccountModal } from './components/modals/UserAccountModal';
 import {
   BatchChargeModal,
@@ -169,6 +173,7 @@ export default function App() {
   const [batchChargeBrandId, setBatchChargeBrandId] = useState<string | null>(null);
   const [isPickupManifestOpen, setIsPickupManifestOpen] = useState(false);
   const [isDevProfileModalOpen, setIsDevProfileModalOpen] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [creditUsageModalState, setCreditUsageModalState] = useState<{
     isOpen: boolean;
     preselectedBrandId: string | null;
@@ -438,6 +443,52 @@ export default function App() {
     return unsubscribe;
   }, [firebaseUser, userProfile.activeTeamId, showToast]);
 
+  // Real-time Personal Workspace Subscription (cross-device live sync)
+  useEffect(() => {
+    if (!firebaseUser || userProfile.activeTeamId || !isLoaded) return;
+    const unsubscribe = subscribePersonalWorkspace(firebaseUser.uid, {
+      onBrands: (nextBrands) => {
+        setBrands(nextBrands);
+      },
+      onClaims: (nextClaims) => {
+        setClaims(nextClaims);
+        setSaveLabel('Sincronizado ao vivo');
+      },
+      onCreditUsages: (nextUsages) => {
+        setCreditUsages(nextUsages);
+      },
+      onError: (err) => {
+        console.error('Erro na sincronização em tempo real da conta pessoal:', err);
+      },
+    });
+    return unsubscribe;
+  }, [firebaseUser, userProfile.activeTeamId, isLoaded]);
+
+  // Automatic reconnection sync when device comes back online
+  useEffect(() => {
+    if (!firebaseUser || !isLoaded) return;
+    const handleOnline = () => {
+      if (userProfile.activeTeamId) {
+        setSaveLabel('Sincronizado ao vivo (Equipe)');
+        showToast('Conexão restabelecida — equipe sincronizada ao vivo.', 'success');
+      } else {
+        setIsSyncingCloud(true);
+        void hydratePersonalWorkspace(firebaseUser, userProfile)
+          .then(() => {
+            showToast('Conexão restabelecida — dados sincronizados com o servidor.', 'success');
+          })
+          .catch(() => {
+            showToast('Conexão restabelecida — tentando reconectar ao servidor.', 'warning');
+          })
+          .finally(() => {
+            setIsSyncingCloud(false);
+          });
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [firebaseUser, isLoaded, userProfile, hydratePersonalWorkspace, showToast]);
+
   // Auto-persist attachment cache & state in Scoped IndexedDB (personal vs team)
   useEffect(() => {
     if (!isLoaded || !firebaseUser) return;
@@ -494,26 +545,47 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Keyboard Shortcuts
+  // Keyboard Shortcuts (layered Escape closes only the topmost modal)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setLightboxState({ src: null, caption: '' });
-        setDetailClaimId(null);
-        setIsClaimModalOpen(false);
-        setIsBrandModalOpen(false);
-        setIsResetModalOpen(false);
-        setIsStoresModalOpen(false);
-        setBatchChargeBrandId(null);
-        setIsPickupManifestOpen(false);
-        setIsDevProfileModalOpen(false);
-        setIsAccountModalOpen(false);
-        setCreditUsageModalState({
-          isOpen: false,
-          preselectedBrandId: null,
-          editingUsage: null,
-        });
-        setPendingDuplicateSave(null);
+        if (lightboxState.src) {
+          setLightboxState({ src: null, caption: '' });
+        } else if (isShortcutsModalOpen) {
+          setIsShortcutsModalOpen(false);
+        } else if (pendingDuplicateSave) {
+          setPendingDuplicateSave(null);
+        } else if (pendingDiscardAction) {
+          setPendingDiscardAction(null);
+        } else if (isBrandModalOpen) {
+          setIsBrandModalOpen(false);
+          setEditingBrandId(null);
+        } else if (isStoresModalOpen) {
+          setIsStoresModalOpen(false);
+        } else if (creditUsageModalState.isOpen) {
+          setCreditUsageModalState({
+            isOpen: false,
+            preselectedBrandId: null,
+            editingUsage: null,
+          });
+        } else if (isResetModalOpen) {
+          setIsResetModalOpen(false);
+        } else if (batchChargeBrandId) {
+          setBatchChargeBrandId(null);
+        } else if (isPickupManifestOpen) {
+          setIsPickupManifestOpen(false);
+        } else if (isDevProfileModalOpen) {
+          setIsDevProfileModalOpen(false);
+        } else if (isAccountModalOpen) {
+          setIsAccountModalOpen(false);
+        } else if (isClaimModalOpen) {
+          setIsClaimModalOpen(false);
+          setEditingClaimId(null);
+          setDuplicateClaimDraft(null);
+          setNewlyCreatedBrandId(null);
+        } else if (detailClaimId) {
+          setDetailClaimId(null);
+        }
         return;
       }
 
@@ -523,7 +595,10 @@ export default function App() {
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (e.key === '/') {
+      if (e.key === '?') {
+        e.preventDefault();
+        setIsShortcutsModalOpen((prev) => !prev);
+      } else if (e.key === '/') {
         e.preventDefault();
         setActiveTab('dashboard');
         window.setTimeout(() => {
@@ -532,11 +607,19 @@ export default function App() {
       } else if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setEditingClaimId(null);
+        setDuplicateClaimDraft(null);
         setIsClaimModalOpen(true);
       } else if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         setEditingBrandId(null);
         setIsBrandModalOpen(true);
+      } else if (e.key.toLowerCase() === 'v') {
+        setActiveTab('dashboard');
+        setViewMode((prev) =>
+          prev === 'grid' ? 'table' : prev === 'table' ? 'kanban' : 'grid'
+        );
+      } else if (e.key.toLowerCase() === 't') {
+        setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
       } else if (e.key === '1') {
         setActiveTab('dashboard');
       } else if (e.key === '2') {
@@ -550,7 +633,23 @@ export default function App() {
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [firebaseUser]);
+  }, [
+    firebaseUser,
+    lightboxState.src,
+    isShortcutsModalOpen,
+    pendingDuplicateSave,
+    pendingDiscardAction,
+    isBrandModalOpen,
+    isStoresModalOpen,
+    creditUsageModalState.isOpen,
+    isResetModalOpen,
+    batchChargeBrandId,
+    isPickupManifestOpen,
+    isDevProfileModalOpen,
+    isAccountModalOpen,
+    isClaimModalOpen,
+    detailClaimId,
+  ]);
 
   const approvedCount = useMemo(
     () =>
@@ -666,6 +765,22 @@ export default function App() {
     }
     setIsBrandModalOpen(false);
     setEditingBrandId(null);
+  };
+
+  const handleImportBrands = (items: Array<Omit<Brand, 'id'>>) => {
+    if (items.length === 0) return;
+    const baseTs = Date.now();
+    const created: Brand[] = items.map((payload, idx) => ({
+      id: `brand-${baseTs}-${idx}`,
+      ...payload,
+    }));
+    setBrands((prev) => [...prev, ...created]);
+    if (workspaceTarget) {
+      void saveBrandsBatchToCloud(workspaceTarget, created).catch((err) =>
+        syncErrorToast('Importar marcas CSV', err)
+      );
+    }
+    showToast(`${created.length} marca(s) importada(s) com sucesso!`, 'success');
   };
 
   const handleDeleteBrand = (brandId: string) => {
@@ -2073,11 +2188,13 @@ export default function App() {
         }}
         onOpenClaimModal={() => {
           setEditingClaimId(null);
+          setDuplicateClaimDraft(null);
           setIsClaimModalOpen(true);
         }}
+        onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">
         {activeTab === 'dashboard' && (
           <DashboardTab
             brands={brands}
@@ -2173,6 +2290,11 @@ export default function App() {
               setBrandFilter(brandId);
               setActiveTab('dashboard');
             }}
+            onOpenBrandModal={() => {
+              setEditingBrandId(null);
+              setIsBrandModalOpen(true);
+            }}
+            onImportBrands={handleImportBrands}
             onEditBrand={(brandId) => {
               setEditingBrandId(brandId);
               setIsBrandModalOpen(true);
@@ -2180,6 +2302,7 @@ export default function App() {
             onDeleteBrand={handleDeleteBrand}
             canManageDeletes={canDeleteClaimsDirectly}
             onOpenBatchChargeModal={(brandId) => setBatchChargeBrandId(brandId)}
+            onNotify={showToast}
           />
         )}
 
@@ -2208,8 +2331,13 @@ export default function App() {
           setIsClaimModalOpen(false);
           setEditingClaimId(null);
           setDuplicateClaimDraft(null);
+          setNewlyCreatedBrandId(null);
         }}
         onOpenStoresModal={() => setIsStoresModalOpen(true)}
+        onOpenBrandModal={() => {
+          setEditingBrandId(null);
+          setIsBrandModalOpen(true);
+        }}
         onSubmit={handleClaimFormSubmit}
         onNotify={showToast}
       />
@@ -2217,6 +2345,7 @@ export default function App() {
       <BrandFormModal
         isOpen={isBrandModalOpen}
         editingBrand={editingBrand}
+        existingBrands={brands}
         onClose={() => {
           setIsBrandModalOpen(false);
           setEditingBrandId(null);
@@ -2366,7 +2495,7 @@ export default function App() {
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         title="Voltar ao topo"
-        className={`scroll-top-btn fixed bottom-5 right-5 z-40 apple-btn-secondary px-3.5 py-2.5 text-xs font-bold flex items-center gap-1.5 transition-all duration-300 no-print ${
+        className={`scroll-top-btn fixed bottom-24 md:bottom-5 right-4 md:right-5 z-30 apple-btn-secondary px-3 py-2.5 md:px-3.5 text-xs font-bold flex items-center gap-1.5 transition-all duration-300 no-print ${
           showScrollTop
             ? 'opacity-100 translate-y-0'
             : 'opacity-0 pointer-events-none translate-y-3'
@@ -2380,7 +2509,7 @@ export default function App() {
       <div id="singlePrintDocumentContainer" className="hidden" />
 
       {/* Footer */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-4 border-t border-slate-300/40 dark:border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 no-print">
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-6 mt-4 border-t border-slate-300/40 dark:border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 no-print">
         <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
           <span>Tratativa de Indenizações · Gestão Calçadista, SETA &amp; NFD</span>
           <span aria-hidden="true">·</span>
@@ -2437,6 +2566,23 @@ export default function App() {
         count={pendingDiscardAction?.claimIds.length || 1}
         onClose={() => setPendingDiscardAction(null)}
         onConfirm={handleConfirmDiscard}
+      />
+
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsModalOpen}
+        onClose={() => setIsShortcutsModalOpen(false)}
+      />
+
+      <MobileBottomNav
+        activeTab={activeTab}
+        approvedCount={approvedCount}
+        brandsCount={brands.length}
+        onSwitchTab={setActiveTab}
+        onOpenClaimModal={() => {
+          setEditingClaimId(null);
+          setDuplicateClaimDraft(null);
+          setIsClaimModalOpen(true);
+        }}
       />
     </>
   );

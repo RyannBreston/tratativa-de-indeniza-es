@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Tag } from 'lucide-react';
 import type { Brand, Claim } from '../types/indemnity';
-import { formatCurrency, getBrandById } from '../utils/storage';
+import { formatCurrency, getBrandById, getBrandRealSlaStats } from '../utils/storage';
 
 interface BrandPerformanceCardProps {
   brands: Brand[];
@@ -12,6 +12,9 @@ interface BrandSummaryRow {
   brandId: string;
   name: string;
   setaCode: string;
+  slaGoal: number;
+  realAvgSla: number | null;
+  realSlaSample: number;
   count: number;
   pairs: number;
   pendingCount: number;
@@ -34,10 +37,14 @@ export const BrandPerformanceCard: React.FC<BrandPerformanceCardProps> = ({
       const key = c.brandId || 'unknown';
       let row = map.get(key);
       if (!row) {
+        const slaStats = getBrandRealSlaStats(brand, claims);
         row = {
           brandId: key,
           name: brand.name,
           setaCode: brand.setaCode || '',
+          slaGoal: Number(brand.slaDays) || 15,
+          realAvgSla: slaStats.avgDays,
+          realSlaSample: slaStats.sampleSize,
           count: 0,
           pairs: 0,
           pendingCount: 0,
@@ -116,6 +123,7 @@ export const BrandPerformanceCard: React.FC<BrandPerformanceCardProps> = ({
                 <th className="py-2 px-2 text-right whitespace-nowrap">Aprov./Pagas</th>
                 <th className="py-2 px-2 text-right whitespace-nowrap">Recus./Desc.</th>
                 <th className="py-2 px-2 text-right whitespace-nowrap">Recuperado</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">SLA (Real/Meta)</th>
                 <th className="py-2 pl-2 text-right whitespace-nowrap">Taxa Aprov.</th>
               </tr>
             </thead>
@@ -166,6 +174,29 @@ export const BrandPerformanceCard: React.FC<BrandPerformanceCardProps> = ({
                     </td>
                     <td className="py-2.5 px-2 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
                       {formatCurrency(row.recoveredValue)}
+                    </td>
+                    <td
+                      title={
+                        row.realSlaSample > 0
+                          ? `Média de ${row.realAvgSla}d úteis em ${row.realSlaSample} tratativa(s) concluída(s)`
+                          : 'Nenhuma tratativa concluída com data válida'
+                      }
+                      className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap font-semibold"
+                    >
+                      {row.realAvgSla !== null ? (
+                        <span
+                          className={
+                            row.realAvgSla > row.slaGoal
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-emerald-700 dark:text-emerald-300'
+                          }
+                        >
+                          {row.realAvgSla}d
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                      <span className="text-slate-400"> / {row.slaGoal}d</span>
                     </td>
                     <td className="py-2.5 pl-2 text-right tabular-nums font-bold">
                       {row.recoveredCount + row.lossCount > 0

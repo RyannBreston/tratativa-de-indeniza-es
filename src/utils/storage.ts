@@ -22,6 +22,9 @@ export const UNKNOWN_BRAND_FALLBACK: Brand = {
   whatsapp: '',
   email: '',
   website: '',
+  repName: '',
+  repPhone: '',
+  brandNotes: '',
 };
 
 let dbInstance: IDBDatabase | null = null;
@@ -327,6 +330,78 @@ export function getClaimSlaInfo(claim: Claim, brand: Brand): ClaimSlaInfo {
     daysLeft: remaining,
     overdueDays: 0,
     label: `No prazo (${remaining}d restantes)`,
+  };
+}
+
+export interface BrandRealSlaStats {
+  avgDays: number | null;
+  sampleSize: number;
+  onTimeCount: number;
+  onTimeRate: number | null;
+}
+
+function parsePtBrDateToDate(raw?: string): Date | null {
+  if (!raw) return null;
+  const match = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 12, 0, 0);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+}
+
+export function getBrandRealSlaStats(
+  brand: Brand,
+  claims: Claim[]
+): BrandRealSlaStats {
+  const slaLimit = Number(brand?.slaDays) || 15;
+  const finalized = claims.filter(
+    (c) =>
+      c.brandId === brand.id &&
+      (c.status === 'Aprovada' ||
+        c.status === 'Paga / Creditada' ||
+        c.status === 'Recusada' ||
+        c.status === 'Descarte')
+  );
+
+  let totalDays = 0;
+  let sampleSize = 0;
+  let onTimeCount = 0;
+
+  for (const c of finalized) {
+    if (!c.date) continue;
+    const timeline = Array.isArray(c.timeline) ? c.timeline : [];
+    const resolutionEntry =
+      timeline.find((t) =>
+        /aprovada|paga|creditada|recusada|descarte|status alterado/i.test(t.text || '')
+      ) || timeline[0];
+    const endDate = parsePtBrDateToDate(resolutionEntry?.at);
+    if (!endDate) continue;
+    const startDate = new Date(`${c.date}T12:00:00`);
+    if (Number.isNaN(startDate.getTime()) || endDate < startDate) continue;
+
+    const businessDays = countBusinessDaysBetween(c.date, endDate);
+    totalDays += businessDays;
+    sampleSize += 1;
+    if (businessDays <= slaLimit) onTimeCount += 1;
+  }
+
+  if (sampleSize === 0) {
+    return {
+      avgDays: null,
+      sampleSize: 0,
+      onTimeCount: 0,
+      onTimeRate: null,
+    };
+  }
+
+  return {
+    avgDays: Math.round((totalDays / sampleSize) * 10) / 10,
+    sampleSize,
+    onTimeCount,
+    onTimeRate: Math.round((onTimeCount / sampleSize) * 100),
   };
 }
 

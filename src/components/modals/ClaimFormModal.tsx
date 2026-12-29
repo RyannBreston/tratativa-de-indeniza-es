@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, ImagePlus, X, Zap } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, FileText, ImagePlus, X, Zap } from 'lucide-react';
 import {
   CLAIM_STATUSES,
   DEFECT_REASONS,
@@ -58,6 +58,7 @@ interface ClaimFormModalProps {
   newlyCreatedBrandId: string | null;
   onClose: () => void;
   onOpenStoresModal: () => void;
+  onOpenBrandModal?: () => void;
   onSubmit: (payload: ClaimFormPayload, editingId: string | null) => void;
   onNotify: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }
@@ -72,6 +73,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   newlyCreatedBrandId,
   onClose,
   onOpenStoresModal,
+  onOpenBrandModal,
   onSubmit,
   onNotify,
 }) => {
@@ -97,6 +99,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   );
   const [trackingCode, setTrackingCode] = useState('');
   const [reason, setReason] = useState<string>(DEFECT_REASONS[0]);
+  const [defectQuery, setDefectQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<string>('Aguardando definição');
   const [paymentRef, setPaymentRef] = useState('');
   const [nfdNumber, setNfdNumber] = useState('');
@@ -105,10 +108,23 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   const [discardReason, setDiscardReason] = useState('');
   const [photos, setPhotos] = useState<ClaimPhoto[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
+  const initSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initSessionRef.current = null;
+      return;
+    }
+    const sessionKey = editingClaim
+      ? `edit:${editingClaim.id}`
+      : duplicateDraft
+        ? `dup:${duplicateDraft.id || duplicateDraft.protocol || 'draft'}`
+        : 'new';
+    if (initSessionRef.current === sessionKey) return;
+    initSessionRef.current = sessionKey;
+
     setDiscardReason('');
+    setDefectQuery('');
     if (editingClaim) {
       setOriginType(editingClaim.originType || 'Estoque / Loja');
       setStoreName(editingClaim.storeName || stores[0] || 'Matriz');
@@ -576,9 +592,20 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold mb-1.5">
-                Marca de Calçados *
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold">
+                  Marca de Calçados *
+                </label>
+                {onOpenBrandModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenBrandModal}
+                    className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                  >
+                    + Nova marca
+                  </button>
+                )}
+              </div>
               <select
                 value={brandId}
                 onChange={(e) => setBrandId(e.target.value)}
@@ -597,7 +624,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </select>
               {brands.length === 0 && (
                 <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1.5">
-                  Nenhuma marca cadastrada ainda. Use &quot;Cadastrar Marca&quot; no topo.
+                  Nenhuma marca cadastrada ainda. Clique em &quot;+ Nova marca&quot; acima.
                 </p>
               )}
             </div>
@@ -629,23 +656,36 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
           </div>
 
           {selectedBrand && (
-            <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/25 text-xs flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sky-700 dark:text-sky-300">
-                  Caminho da Tratativa:
+            <div className="space-y-2">
+              <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/25 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sky-700 dark:text-sky-300">
+                    Caminho da Tratativa:
+                  </span>
+                  <ChannelBadge channelType={selectedBrand.channelType} />
+                </div>
+                <span className="text-slate-600 dark:text-slate-300 truncate max-w-full">
+                  {[
+                    selectedBrand.cnpj ? `CNPJ: ${selectedBrand.cnpj}` : '',
+                    selectedBrand.setaCode ? `Cód. SETA: ${selectedBrand.setaCode}` : '',
+                    selectedBrand.whatsapp ? `WhatsApp: ${selectedBrand.whatsapp}` : '',
+                    selectedBrand.email ? `E-mail: ${selectedBrand.email}` : '',
+                    selectedBrand.repName ? `Rep.: ${selectedBrand.repName}` : '',
+                    selectedBrand.repPhone ? `(${selectedBrand.repPhone})` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Nenhum contato adicional registrado'}
                 </span>
-                <ChannelBadge channelType={selectedBrand.channelType} />
               </div>
-              <span className="text-slate-600 dark:text-slate-300 truncate max-w-full">
-                {[
-                  selectedBrand.cnpj ? `CNPJ: ${selectedBrand.cnpj}` : '',
-                  selectedBrand.setaCode ? `Cód. SETA: ${selectedBrand.setaCode}` : '',
-                  selectedBrand.whatsapp ? `WhatsApp: ${selectedBrand.whatsapp}` : '',
-                  selectedBrand.email ? `E-mail: ${selectedBrand.email}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || 'Nenhum contato adicional registrado'}
-              </span>
+              {selectedBrand.brandNotes && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-xs flex items-start gap-2 text-amber-950 dark:text-amber-100">
+                  <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Regras de {selectedBrand.name}:</span>
+                    <span className="leading-snug">{selectedBrand.brandNotes}</span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -764,19 +804,46 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1.5">
-                Defeito / Motivo *
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-xs font-semibold">
+                  Defeito / Motivo *
+                </label>
+                {defectQuery.trim() && (
+                  <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
+                    {DEFECT_REASONS.filter((r) =>
+                      r.toLowerCase().includes(defectQuery.trim().toLowerCase())
+                    ).length}{' '}
+                    de {DEFECT_REASONS.length}
+                  </span>
+                )}
+              </div>
+              <input
+                type="search"
+                value={defectQuery}
+                onChange={(e) => setDefectQuery(e.target.value)}
+                placeholder="Filtrar entre os 31 defeitos..."
+                aria-label="Filtrar defeitos"
+                className="glass-input w-full px-3 py-1.5 text-xs mb-1.5"
+              />
               <select
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 className="glass-input w-full px-3.5 py-2.5 text-sm"
               >
-                {DEFECT_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
+                {(() => {
+                  const q = defectQuery.trim().toLowerCase();
+                  const filtered = q
+                    ? DEFECT_REASONS.filter((r) => r.toLowerCase().includes(q))
+                    : [...DEFECT_REASONS];
+                  const options = filtered.includes(reason as (typeof DEFECT_REASONS)[number])
+                    ? filtered
+                    : [reason, ...filtered];
+                  return options.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ));
+                })()}
               </select>
             </div>
           </div>

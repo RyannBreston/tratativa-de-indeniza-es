@@ -1,5 +1,5 @@
 export type TabId = 'dashboard' | 'approved' | 'brands' | 'report';
-export type ViewMode = 'grid' | 'kanban';
+export type ViewMode = 'grid' | 'kanban' | 'table';
 export type ThemeMode = 'light' | 'dark';
 
 export type ClaimOriginType = 'Estoque / Loja' | 'Cliente / Garantia';
@@ -53,6 +53,9 @@ export interface Brand {
   whatsapp: string;
   email: string;
   website: string;
+  repName?: string;
+  repPhone?: string;
+  brandNotes?: string;
 }
 
 export interface Claim {
