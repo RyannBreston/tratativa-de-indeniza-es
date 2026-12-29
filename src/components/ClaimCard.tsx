@@ -12,24 +12,23 @@ import { PaymentBadge, SlaBadge, StatusBadge } from './Badges';
 
 const STAGGER_DELAY_CLASSES = [
   '[animation-delay:0ms]',
-  '[animation-delay:40ms]',
-  '[animation-delay:80ms]',
-  '[animation-delay:120ms]',
-  '[animation-delay:160ms]',
-  '[animation-delay:200ms]',
-  '[animation-delay:240ms]',
-  '[animation-delay:280ms]',
-  '[animation-delay:320ms]',
+  '[animation-delay:25ms]',
+  '[animation-delay:50ms]',
+  '[animation-delay:75ms]',
+  '[animation-delay:100ms]',
+  '[animation-delay:125ms]',
+  '[animation-delay:150ms]',
 ] as const;
 
 const PHOTO_DELAY_CLASSES = [
   'delay-0',
-  'delay-75',
-  'delay-150',
+  'delay-50',
+  'delay-100',
 ] as const;
 
 interface ClaimCardProps {
   claim: Claim;
+  brand?: Brand;
   brands: Brand[];
   skuMap: Record<string, number>;
   index?: number;
@@ -41,8 +40,9 @@ interface ClaimCardProps {
   onPrintBoxLabel: (claimId: string) => void;
 }
 
-export const ClaimCard: React.FC<ClaimCardProps> = ({
+const ClaimCardInner: React.FC<ClaimCardProps> = ({
   claim,
+  brand: brandProp,
   brands,
   skuMap,
   index = 0,
@@ -53,7 +53,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
   onSendWhatsApp,
   onPrintBoxLabel,
 }) => {
-  const brand = getBrandById(brands, claim.brandId);
+  const brand = brandProp ?? getBrandById(brands, claim.brandId);
   const photos = Array.isArray(claim.photos) ? claim.photos : [];
   const hasNfd = Boolean(claim.nfdFile) || Boolean(claim.nfdNumber);
   const slaInfo = getClaimSlaInfo(claim, brand);
@@ -67,7 +67,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
     <article
       onClick={() => onOpenDetail(claim.id)}
       aria-selected={isHighlighted}
-      className={`liquid-glass group relative overflow-hidden p-5 flex flex-col justify-between gap-3.5 cursor-pointer will-change-transform animate-claim-enter ${staggerClass} transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:scale-[1.012] active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 ${
+      className={`liquid-glass claim-card-perf group relative overflow-hidden p-5 flex flex-col justify-between gap-3.5 cursor-pointer animate-claim-enter ${staggerClass} transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 ${
         isHighlighted
           ? '-translate-y-0.5 border-sky-400/80 dark:border-sky-400/80 ring-2 ring-sky-400/35 bg-gradient-to-br from-sky-50/95 to-sky-100/85 dark:from-cyan-900/25 dark:to-blue-900/30 shadow-[0_20px_44px_-12px_rgba(14,165,233,0.28)] dark:shadow-[0_22px_50px_-12px_rgba(14,165,233,0.36)] hover:border-sky-500/95 hover:ring-sky-400/50 hover:shadow-[0_26px_54px_-12px_rgba(14,165,233,0.36)] dark:hover:shadow-[0_28px_56px_-12px_rgba(14,165,233,0.44)]'
           : 'hover:border-sky-400/55 dark:hover:border-sky-400/50 hover:shadow-[0_22px_46px_-14px_rgba(14,165,233,0.22),0_12px_26px_-12px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_24px_52px_-12px_rgba(14,165,233,0.26),0_16px_36px_-12px_rgba(0,0,0,0.72)]'
@@ -76,7 +76,7 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
       {/* Tailwind Liquid Glass Hover Sheen */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/35 dark:via-sky-300/12 to-transparent opacity-0 transition-all duration-700 ease-out group-hover:translate-x-full group-hover:opacity-100 motion-reduce:hidden"
+        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 dark:via-sky-300/10 to-transparent opacity-0 transition-[transform,opacity] duration-500 ease-out group-hover:translate-x-full group-hover:opacity-100 motion-reduce:hidden"
       />
 
       {/* Top Highlight Indicator Bar */}
@@ -243,8 +243,10 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
               key={p.id}
               src={p.dataUrl}
               alt="Foto avaria"
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
-              className={`w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105 group-hover:-translate-y-0.5`}
+              className={`w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105 group-hover:-translate-y-0.5`}
             />
           ))}
           {photos.length > 3 && (
@@ -288,3 +290,5 @@ export const ClaimCard: React.FC<ClaimCardProps> = ({
     </article>
   );
 };
+
+export const ClaimCard = React.memo(ClaimCardInner);

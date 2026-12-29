@@ -427,7 +427,6 @@ service cloud.firestore {
                 incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
                 (
-                  existing().status != 'Paga / Creditada' &&
                   (
                     incoming().brandId == existing().brandId ||
                     exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
@@ -746,6 +745,18 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
+            (
+              (
+                incoming().brandId == existing().brandId ||
+                exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+                'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'originNfe',
+                'date', 'physicalStatus', 'trackingCode', 'reason', 'nfdNumber',
+                'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+              ])
+            ) ||
             (
               (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin()) &&
               (

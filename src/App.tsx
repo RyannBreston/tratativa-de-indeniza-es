@@ -489,42 +489,45 @@ export default function App() {
     return () => window.removeEventListener('online', handleOnline);
   }, [firebaseUser, isLoaded, userProfile, hydratePersonalWorkspace, showToast]);
 
-  // Auto-persist attachment cache & state in Scoped IndexedDB (personal vs team)
+  // Auto-persist attachment cache & state in Scoped IndexedDB (debounced to keep UI fluid)
   useEffect(() => {
     if (!isLoaded || !firebaseUser) return;
     let active = true;
     const cacheScope = userProfile.activeTeamId
       ? `team_${userProfile.activeTeamId}`
       : firebaseUser.uid;
-    void saveAppState(
-      {
-        brands,
-        claims,
-        stores,
-        creditUsages,
-        theme,
-        devProfile,
-      },
-      cacheScope
-    ).then((ok) => {
-      if (!active) return;
-      if (ok) {
-        const nowStr = new Date().toLocaleTimeString('pt-BR', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        });
-        setSaveLabel(
-          userProfile.activeTeamId
-            ? `Equipe sincronizada às ${nowStr}`
-            : `Sincronizado às ${nowStr}`
-        );
-      } else {
-        setSaveLabel('Salvo em memória (use Exportar Backup)');
-      }
-    });
+    const timer = window.setTimeout(() => {
+      void saveAppState(
+        {
+          brands,
+          claims,
+          stores,
+          creditUsages,
+          theme,
+          devProfile,
+        },
+        cacheScope
+      ).then((ok) => {
+        if (!active) return;
+        if (ok) {
+          const nowStr = new Date().toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          setSaveLabel(
+            userProfile.activeTeamId
+              ? `Equipe sincronizada às ${nowStr}`
+              : `Sincronizado às ${nowStr}`
+          );
+        } else {
+          setSaveLabel('Salvo em memória (use Exportar Backup)');
+        }
+      });
+    }, 450);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [
     isLoaded,
@@ -709,16 +712,18 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
-      const isNarrowAllowedAction =
-        actionLabel === 'Enviar fotos' ||
-        actionLabel === 'Remover foto' ||
-        actionLabel === 'Anexar NFD' ||
-        actionLabel === 'Atualizar destino físico' ||
-        actionLabel === 'Registrar histórico';
+      const isTeamClaimRestricted =
+        workspaceTarget?.kind === 'team' &&
+        !canDeleteClaimsDirectly &&
+        (actionLabel === 'Atualizar tratativa' ||
+          actionLabel === 'Atualizar pagamento' ||
+          actionLabel === 'Alterar status' ||
+          actionLabel === 'Alterar status em lote' ||
+          actionLabel === 'Mover card no Kanban');
       showToast(
-        isNarrowAllowedAction
-          ? `${actionLabel}: sem permissão para atualizar este registro. Verifique seu login e tente novamente.`
-          : `${actionLabel}: operação bloqueada pelas regras de segurança (dados financeiros/status de tratativas "Paga / Creditada" são protegidos após liquidação).`,
+        isTeamClaimRestricted
+          ? `${actionLabel}: na equipe, apenas donos ou administradores podem alterar status ou dados financeiros de tratativas "Paga / Creditada".`
+          : `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique seu login e tente novamente.`,
         'warning'
       );
     } else {

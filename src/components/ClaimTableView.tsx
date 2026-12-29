@@ -13,9 +13,9 @@ import type { Brand, Claim } from '../types/indemnity';
 import {
   formatCurrency,
   formatDateBR,
-  getBrandById,
   getClaimLotAlertCount,
   getClaimSlaInfo,
+  UNKNOWN_BRAND_FALLBACK,
 } from '../utils/storage';
 import { SlaBadge, StatusBadge } from './Badges';
 
@@ -35,7 +35,7 @@ interface ClaimTableViewProps {
   onPrintBoxLabel: (claimId: string) => void;
 }
 
-export const ClaimTableView: React.FC<ClaimTableViewProps> = ({
+const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
   claims,
   brands,
   skuMap,
@@ -60,9 +60,17 @@ export const ClaimTableView: React.FC<ClaimTableViewProps> = ({
     }
   };
 
+  const brandMap = useMemo(() => {
+    const map = new Map<string, Brand>();
+    for (const b of brands) {
+      map.set(b.id, b);
+    }
+    return map;
+  }, [brands]);
+
   const rows = useMemo(() => {
     const mapped = claims.map((claim) => {
-      const brand = getBrandById(brands, claim.brandId);
+      const brand = brandMap.get(claim.brandId) ?? UNKNOWN_BRAND_FALLBACK;
       const slaInfo = getClaimSlaInfo(claim, brand);
       const lotCount = getClaimLotAlertCount(claim, skuMap);
       return { claim, brand, slaInfo, lotCount };
@@ -358,3 +366,5 @@ export const ClaimTableView: React.FC<ClaimTableViewProps> = ({
     </div>
   );
 };
+
+export const ClaimTableView = React.memo(ClaimTableViewInner);

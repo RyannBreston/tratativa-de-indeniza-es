@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   CheckCircle2,
@@ -105,6 +105,40 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<ClaimStatus>('Paga / Creditada');
   const [showOverdueQueue, setShowOverdueQueue] = useState(true);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  // Ref-backed stable callbacks so React.memo on ClaimCard prevents unnecessary re-renders
+  const openDetailRef = useRef(onOpenDetailModal);
+  const sendWhatsAppRef = useRef(onSendWhatsApp);
+  const printBoxLabelRef = useRef(onPrintBoxLabel);
+  useEffect(() => {
+    openDetailRef.current = onOpenDetailModal;
+    sendWhatsAppRef.current = onSendWhatsApp;
+    printBoxLabelRef.current = onPrintBoxLabel;
+  });
+
+  const stableOpenDetail = useCallback((claimId: string) => {
+    openDetailRef.current(claimId);
+  }, []);
+  const stableSendWhatsApp = useCallback((claimId: string) => {
+    sendWhatsAppRef.current(claimId);
+  }, []);
+  const stablePrintBoxLabel = useCallback((claimId: string) => {
+    printBoxLabelRef.current(claimId);
+  }, []);
+
+  const brandMap = useMemo(() => {
+    const map = new Map<string, Brand>();
+    for (const b of brands) {
+      map.set(b.id, b);
+    }
+    return map;
+  }, [brands]);
+
+  const resolveBrand = useCallback(
+    (brandId: string): Brand => brandMap.get(brandId) ?? getBrandById(brands, brandId),
+    [brandMap, brands]
+  );
 
   useEffect(() => {
     if (focusDeleteRequestsNonce > 0) {
@@ -145,11 +179,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     };
   }, [claims, selectedIdSet]);
 
-  const toggleSelectClaim = (claimId: string) => {
+  const toggleSelectClaim = useCallback((claimId: string) => {
     setSelectedClaimIds((prev) =>
       prev.includes(claimId) ? prev.filter((id) => id !== claimId) : [...prev, claimId]
     );
-  };
+  }, []);
 
   const selectAllFiltered = () => {
     setSelectedClaimIds(filteredClaims.map((c) => c.id));
@@ -182,7 +216,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     );
     const pendingValue = pendingList.reduce((sum, c) => sum + (Number(c.value) || 0), 0);
     const overdueCount = claims.filter(
-      (c) => getClaimSlaInfo(c, getBrandById(brands, c.brandId)).isOverdue
+      (c) => getClaimSlaInfo(c, resolveBrand(c.brandId)).isOverdue
     ).length;
 
     const totalNfds = claims.filter((c) => Boolean(c.nfdFile) || Boolean(c.nfdNumber)).length;
@@ -206,12 +240,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       totalNfds,
       totalPhotos,
     };
-  }, [brands, claims]);
+  }, [claims, resolveBrand]);
 
   // Quick Alert Counters
   const alertCounters = useMemo(() => {
     const overdueCount = claims.filter(
-      (c) => getClaimSlaInfo(c, getBrandById(brands, c.brandId)).isOverdue
+      (c) => getClaimSlaInfo(c, resolveBrand(c.brandId)).isOverdue
     ).length;
     const noNfdCount = claims.filter(
       (c) =>
@@ -232,13 +266,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     ).length;
 
     return { overdueCount, noNfdCount, noPaymentCount, lotAlertCount, deleteRequestCount };
-  }, [brands, claims, skuMap]);
+  }, [claims, resolveBrand, skuMap]);
 
   // Quick Charge Queue for SLA Overdue Claims
   const overdueQueue = useMemo(() => {
     return claims
       .map((c) => {
-        const brand = getBrandById(brands, c.brandId);
+        const brand = resolveBrand(c.brandId);
         const slaInfo = getClaimSlaInfo(c, brand);
         return { claim: c, brand, slaInfo };
       })
@@ -248,16 +282,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           b.slaInfo.overdueDays - a.slaInfo.overdueDays ||
           (Number(b.claim.value) || 0) - (Number(a.claim.value) || 0)
       );
-  }, [brands, claims]);
+  }, [claims, resolveBrand]);
 
-  // Brand Distribution Chart Data
+  // Brand Distribution Chart Data (single-pass grouping)
   const brandChartRows = useMemo(() => {
+    const totalsByBrand = new Map<string, { total: number; count: number; pairs: number }>();
+    for (const c of claims) {
+      const current = totalsByBrand.get(c.brandId);
+      const val = Number(c.value) || 0;
+      const pairs = Number(c.pairsCount) || 1;
+      if (current) {
+        current.total += val;
+        current.count += 1;
+        current.pairs += pairs;
+      } else {
+        totalsByBrand.set(c.brandId, { total: val, count: 1, pairs });
+      }
+    }
+
     const rows = brands
       .map((b) => {
-        const brandClaims = claims.filter((c) => c.brandId === b.id);
-        const total = brandClaims.reduce((s, c) => s + (Number(c.value) || 0), 0);
-        const pairs = brandClaims.reduce((s, c) => s + (Number(c.pairsCount) || 1), 0);
-        return { brand: b, total, count: brandClaims.length, pairs };
+        const agg = totalsByBrand.get(b.id);
+        return {
+          brand: b,
+          total: agg?.total ?? 0,
+          count: agg?.count ?? 0,
+          pairs: agg?.pairs ?? 0,
+        };
       })
       .sort((a, b) => b.total - a.total);
     const maxVal = Math.max(...rows.map((r) => r.total), 1);
@@ -290,12 +341,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return { rows: ranked.slice(0, 5), maxPairs };
   }, [claims, defectRankBrandId]);
 
-  // Filtered Claims
+  // Filtered Claims (deferred search keeps typing instantaneous)
   const filteredClaims = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = deferredSearchQuery.toLowerCase().trim();
     return claims
       .filter((c) => {
-        const brand = getBrandById(brands, c.brandId);
+        const brand = resolveBrand(c.brandId);
         const payMethod = c.paymentMethod || 'Aguardando definição';
         const slaInfo = getClaimSlaInfo(c, brand);
         const isApprovedOrPaid =
@@ -358,9 +409,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       })
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [
-    brands,
+    resolveBrand,
     claims,
-    searchQuery,
+    deferredSearchQuery,
     storeFilter,
     brandFilter,
     statusFilter,
@@ -1121,15 +1172,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <ClaimCard
                 key={claim.id}
                 claim={claim}
+                brand={resolveBrand(claim.brandId)}
                 brands={brands}
                 skuMap={skuMap}
                 index={idx}
                 isSelected={selectedIdSet.has(claim.id)}
                 isActive={activeClaimId === claim.id}
                 onToggleSelect={toggleSelectClaim}
-                onOpenDetail={onOpenDetailModal}
-                onSendWhatsApp={onSendWhatsApp}
-                onPrintBoxLabel={onPrintBoxLabel}
+                onOpenDetail={stableOpenDetail}
+                onSendWhatsApp={stableSendWhatsApp}
+                onPrintBoxLabel={stablePrintBoxLabel}
               />
             ))}
           </div>
@@ -1184,7 +1236,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     </div>
                   ) : (
                     colItems.map((c, idx) => {
-                      const brand = getBrandById(brands, c.brandId);
+                      const brand = resolveBrand(c.brandId);
                       const slaInfo = getClaimSlaInfo(c, brand);
                       const lotCount = getClaimLotAlertCount(c, skuMap);
                       const isKanbanSelected = selectedIdSet.has(c.id);
@@ -1192,11 +1244,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       const isKanbanHighlighted = isKanbanSelected || isKanbanActive;
                       const kanbanDelays = [
                         '[animation-delay:0ms]',
-                        '[animation-delay:40ms]',
-                        '[animation-delay:80ms]',
-                        '[animation-delay:120ms]',
-                        '[animation-delay:160ms]',
-                        '[animation-delay:200ms]',
+                        '[animation-delay:25ms]',
+                        '[animation-delay:50ms]',
+                        '[animation-delay:75ms]',
+                        '[animation-delay:100ms]',
+                        '[animation-delay:125ms]',
                       ] as const;
                       const kanbanDelay =
                         kanbanDelays[Math.min(idx, kanbanDelays.length - 1)];
@@ -1207,7 +1259,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                           onDragStart={(e) => e.dataTransfer.setData('text/plain', c.id)}
                           onClick={() => onOpenDetailModal(c.id)}
                           aria-selected={isKanbanHighlighted}
-                          className={`group p-3 rounded-xl border shadow-sm cursor-pointer space-y-2 will-change-transform animate-claim-enter ${kanbanDelay} transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:scale-[1.01] active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 ${
+                          className={`group p-3 rounded-xl border shadow-sm cursor-pointer space-y-2 animate-claim-enter ${kanbanDelay} transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 ${
                             isKanbanHighlighted
                               ? 'border-sky-400/85 bg-sky-50/95 dark:bg-cyan-900/25 ring-2 ring-sky-400/35 shadow-[0_14px_32px_-10px_rgba(14,165,233,0.28)] dark:shadow-[0_16px_36px_-10px_rgba(14,165,233,0.36)]'
                               : 'bg-white/80 dark:bg-slate-900/70 border-slate-200/70 dark:border-white/12 hover:border-sky-400/50 hover:shadow-[0_14px_30px_-10px_rgba(14,165,233,0.22),0_6px_16px_-8px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_16px_34px_-10px_rgba(14,165,233,0.28),0_8px_20px_-8px_rgba(0,0,0,0.65)]'

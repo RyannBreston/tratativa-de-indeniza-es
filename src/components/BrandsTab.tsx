@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   Lock,
   Search,
@@ -94,6 +94,7 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
   onNotify,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [segmentFilter, setSegmentFilter] = useState<string>('ALL');
   const [quickFilter, setQuickFilter] = useState<BrandQuickFilter>('all');
   const [sortBy, setSortBy] = useState<BrandSortKey>('name');
@@ -102,8 +103,18 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
   const [importFileName, setImportFileName] = useState('');
 
   const enrichedBrands = useMemo(() => {
+    const claimsByBrand = new Map<string, Claim[]>();
+    for (const c of claims) {
+      const bucket = claimsByBrand.get(c.brandId);
+      if (bucket) {
+        bucket.push(c);
+      } else {
+        claimsByBrand.set(c.brandId, [c]);
+      }
+    }
+
     return brands.map((b) => {
-      const brandClaims = claims.filter((c) => c.brandId === b.id);
+      const brandClaims = claimsByBrand.get(b.id) || [];
       const approvedClaims = brandClaims.filter(
         (c) => c.status === 'Aprovada' || c.status === 'Paga / Creditada'
       );
@@ -118,7 +129,7 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
         0
       );
       const creditSummary = getBrandCreditSummary(b.id, claims, creditUsages);
-      const realSla = getBrandRealSlaStats(b, claims);
+      const realSla = getBrandRealSlaStats(b, brandClaims);
 
       return {
         brand: b,
@@ -144,7 +155,7 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
   }, [enrichedBrands]);
 
   const brandRows = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = deferredSearchQuery.trim().toLowerCase();
     const queryDigits = query.replace(/\D/g, '');
 
     return enrichedBrands
@@ -196,7 +207,7 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
         }
         return a.brand.name.localeCompare(b.brand.name);
       });
-  }, [enrichedBrands, searchQuery, segmentFilter, quickFilter, sortBy]);
+  }, [enrichedBrands, deferredSearchQuery, segmentFilter, quickFilter, sortBy]);
 
   const hasActiveFilter =
     Boolean(searchQuery.trim()) ||
