@@ -233,6 +233,48 @@ service cloud.firestore {
         );
     }
 
+    function isValidClaimFullUpdate(data, oldData) {
+      return (!('id' in oldData) || data.id == oldData.id) &&
+        (!('ownerId' in oldData) || data.ownerId == oldData.ownerId) &&
+        (!('teamId' in oldData) || data.teamId == oldData.teamId) &&
+        (!('createdAt' in oldData) || data.createdAt == oldData.createdAt) &&
+        data.updatedAt == request.time &&
+        data.diff(oldData).affectedKeys().hasOnly([
+          'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+          'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
+          'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
+          'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
+          'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+        ]) &&
+        (!('originType' in data.diff(oldData).affectedKeys()) || (data.originType is string && (data.originType == 'Estoque / Loja' || data.originType == 'Cliente / Garantia'))) &&
+        (!('storeName' in data.diff(oldData).affectedKeys()) || (data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80)) &&
+        (!('requester' in data.diff(oldData).affectedKeys()) || (data.requester is string && data.requester.size() <= 80)) &&
+        (!('customerName' in data.diff(oldData).affectedKeys()) || (data.customerName is string && data.customerName.size() <= 100)) &&
+        (!('customerPhone' in data.diff(oldData).affectedKeys()) || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+        (!('saleDate' in data.diff(oldData).affectedKeys()) || (data.saleDate is string && data.saleDate.size() <= 20)) &&
+        (!('brandId' in data.diff(oldData).affectedKeys()) || isValidId(data.brandId)) &&
+        (!('setaCode' in data.diff(oldData).affectedKeys()) || (data.setaCode is string && data.setaCode.size() <= 40)) &&
+        (!('product' in data.diff(oldData).affectedKeys()) || (data.product is string && data.product.size() >= 1 && data.product.size() <= 160)) &&
+        (!('shoeSize' in data.diff(oldData).affectedKeys()) || (data.shoeSize is string && data.shoeSize.size() <= 40)) &&
+        (!('pairsCount' in data.diff(oldData).affectedKeys()) || (data.pairsCount is number && data.pairsCount >= 1 && data.pairsCount <= 10000)) &&
+        (!('unitValue' in data.diff(oldData).affectedKeys()) || (data.unitValue is number && data.unitValue >= 0 && data.unitValue <= 1000000)) &&
+        (!('value' in data.diff(oldData).affectedKeys()) || (data.value is number && data.value >= 0 && data.value <= 10000000)) &&
+        (!('originNfe' in data.diff(oldData).affectedKeys()) || (data.originNfe is string && data.originNfe.size() <= 60)) &&
+        (!('date' in data.diff(oldData).affectedKeys()) || (data.date is string && data.date.size() >= 1 && data.date.size() <= 20)) &&
+        (!('status' in data.diff(oldData).affectedKeys()) || isValidClaimStatus(data.status)) &&
+        (!('physicalStatus' in data.diff(oldData).affectedKeys()) || (data.physicalStatus is string && data.physicalStatus.size() <= 100)) &&
+        (!('trackingCode' in data.diff(oldData).affectedKeys()) || (data.trackingCode is string && data.trackingCode.size() <= 80)) &&
+        (!('reason' in data.diff(oldData).affectedKeys()) || (data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120)) &&
+        (!('paymentMethod' in data.diff(oldData).affectedKeys()) || (data.paymentMethod is string && data.paymentMethod.size() <= 80)) &&
+        (!('paymentRef' in data.diff(oldData).affectedKeys()) || (data.paymentRef is string && data.paymentRef.size() <= 120)) &&
+        (!('nfdNumber' in data.diff(oldData).affectedKeys()) || (data.nfdNumber is string && data.nfdNumber.size() <= 40)) &&
+        (!('notes' in data.diff(oldData).affectedKeys()) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('photoCount' in data.diff(oldData).affectedKeys()) || (data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 50)) &&
+        (!('hasNfdFile' in data.diff(oldData).affectedKeys()) || data.hasNfdFile is bool) &&
+        (!('timeline' in data.diff(oldData).affectedKeys()) || isValidTimelineList(data.timeline)) &&
+        (!('updatedByName' in data.diff(oldData).affectedKeys()) || (data.updatedByName is string && data.updatedByName.size() <= 80));
+    }
+
     function isValidAttachment(data, isTeamScope) {
       return data.keys().hasAll([
           'id', 'ownerId', 'claimId', 'kind', 'name', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'
@@ -446,6 +488,14 @@ service cloud.firestore {
           (isOwner(userId) || isAdmin()) &&
           (
             isValidQuickClaimPatch(incoming(), existing()) ||
+            (
+              (
+                !('brandId' in existing()) ||
+                incoming().brandId == existing().brandId ||
+                exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
+              ) &&
+              isValidClaimFullUpdate(incoming(), existing())
+            ) ||
             (
               isValidClaim(incoming(), false) &&
               incoming().id == existing().id &&
@@ -773,6 +823,14 @@ service cloud.firestore {
           (
             isValidQuickClaimPatch(incoming(), existing()) ||
             (
+              (
+                !('brandId' in existing()) ||
+                incoming().brandId == existing().brandId ||
+                exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
+              ) &&
+              isValidClaimFullUpdate(incoming(), existing())
+            ) ||
+            (
               isValidClaim(incoming(), true) &&
               incoming().id == existing().id &&
               incoming().teamId == existing().teamId &&
@@ -836,7 +894,7 @@ service cloud.firestore {
 
         allow create: if isValidId(teamId) && isValidId(attachmentId) &&
           isVerified() &&
-          isTeamMember(teamId) &&
+          (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           isValidAttachment(incoming(), true) &&
           incoming().id == attachmentId &&
           incoming().teamId == teamId &&
@@ -847,7 +905,7 @@ service cloud.firestore {
 
         allow update: if isValidId(teamId) && isValidId(attachmentId) &&
           isVerified() &&
-          isTeamMember(teamId) &&
+          (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           isValidAttachment(incoming(), true) &&
           incoming().id == existing().id &&
           incoming().teamId == existing().teamId &&

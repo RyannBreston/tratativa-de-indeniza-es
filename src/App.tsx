@@ -250,9 +250,21 @@ export default function App() {
         return;
       }
 
-      setUnverifiedUser(null);
-      setFirebaseUser(user);
-      setAuthReady(true);
+      // Ensure the JWT email_verified claim matches user.emailVerified (fixes stale tokens right after verification)
+      void user
+        .getIdTokenResult()
+        .then((tokenResult) => {
+          if (tokenResult.claims.email_verified !== true) {
+            return user.getIdToken(true);
+          }
+          return undefined;
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          setUnverifiedUser(null);
+          setFirebaseUser(user);
+          setAuthReady(true);
+        });
     });
     return unsubscribe;
   }, []);
@@ -712,8 +724,11 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
+      const isAttachmentIssue = raw.includes('/attachments/');
       showToast(
-        `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique seu login e tente novamente.`,
+        isAttachmentIssue
+          ? `${actionLabel}: os dados foram salvos, mas não houve permissão para sincronizar os anexos na nuvem. Verifique seu login e tente novamente.`
+          : `${actionLabel}: sem permissão para salvar este registro na nuvem. Saia e entre novamente para atualizar sua sessão.`,
         'warning'
       );
     } else {
@@ -2049,6 +2064,7 @@ export default function App() {
     await unverifiedUser.reload();
     const refreshed = auth.currentUser;
     if (refreshed && refreshed.emailVerified) {
+      await refreshed.getIdToken(true);
       setUnverifiedUser(null);
       setFirebaseUser(refreshed);
       showToast('E-mail confirmado! Bem-vindo ao painel.', 'success');
