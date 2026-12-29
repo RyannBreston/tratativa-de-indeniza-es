@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
-import { auth } from './firebase';
+import { auth, firebaseInitError, isFirebaseConfigured } from './firebase';
 import type {
   Brand,
   Claim,
@@ -215,6 +215,10 @@ export default function App() {
 
   // Firebase Auth Subscription
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthReady(true);
+      return;
+    }
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!user) {
         setFirebaseUser(null);
@@ -1944,6 +1948,49 @@ export default function App() {
   };
 
   // ==================== AUTH GATE VIEWS ====================
+  if (!isFirebaseConfigured || firebaseInitError || !auth) {
+    return (
+      <>
+        <div className="ambient-canvas" aria-hidden="true">
+          <div className="orb orb-1" />
+          <div className="orb orb-2" />
+          <div className="orb orb-3" />
+        </div>
+        <div className="min-h-screen flex items-center justify-center p-6">
+          <div className="liquid-glass-modal max-w-lg w-full p-7 space-y-4 text-center">
+            <BrandLogo className="w-12 h-12 mx-auto drop-shadow-md" />
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+              Configuração do Firebase pendente
+            </h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {firebaseInitError ||
+                'Não foi possível conectar ao Firebase neste ambiente.'}
+            </p>
+            <div className="text-left p-3.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/35 dark:border-white/10 text-[11px] font-mono text-slate-700 dark:text-slate-200 space-y-1">
+              <p className="font-sans font-bold text-xs mb-1.5">
+                Variáveis necessárias no Netlify (Environment variables):
+              </p>
+              <p>VITE_FIREBASE_API_KEY</p>
+              <p>VITE_FIREBASE_AUTH_DOMAIN</p>
+              <p>VITE_FIREBASE_PROJECT_ID</p>
+              <p>VITE_FIREBASE_STORAGE_BUCKET</p>
+              <p>VITE_FIREBASE_MESSAGING_SENDER_ID</p>
+              <p>VITE_FIREBASE_APP_ID</p>
+              <p>VITE_FIREBASE_FIRESTORE_DATABASE_ID</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="apple-btn-primary px-5 py-2.5 text-xs font-semibold"
+            >
+              Tentar Novamente
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   if (!authReady) {
     return (
       <>
