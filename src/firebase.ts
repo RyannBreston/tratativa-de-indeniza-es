@@ -1,6 +1,7 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import firebaseConfigJson from '../firebase-applet-config.json';
 
 interface FirebaseClientConfig {
   projectId?: string;
@@ -13,14 +14,7 @@ interface FirebaseClientConfig {
   measurementId?: string;
 }
 
-type ConfigModule = FirebaseClientConfig & { default?: FirebaseClientConfig };
-
-const localConfigModules = import.meta.glob<ConfigModule>(
-  '../firebase-applet-config.json',
-  { eager: true }
-);
-const rawModule = localConfigModules['../firebase-applet-config.json'];
-const localConfig: FirebaseClientConfig = rawModule?.default || rawModule || {};
+const localConfig: FirebaseClientConfig = firebaseConfigJson || {};
 
 const readEnv = (value: string | undefined): string => (value || '').trim();
 
