@@ -39,7 +39,7 @@ service cloud.firestore {
     function isAdmin() {
       return isVerified() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'supermodadiasdavila@gmail.com'
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'supermodadiasdavila@gmail.com')
       );
     }
 
@@ -165,7 +165,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && (data.ownerId == request.auth.uid || isAdmin()))) &&
         (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 80)) &&
         data.protocol is string && data.protocol.size() >= 1 && data.protocol.size() <= 40 &&
         data.originType is string && (data.originType == 'Estoque / Loja' || data.originType == 'Cliente / Garantia') &&
@@ -201,6 +201,36 @@ service cloud.firestore {
         (!('deleteRequestedAt' in data) || (data.deleteRequestedAt is string && data.deleteRequestedAt.size() <= 40)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidQuickClaimPatch(data, oldData) {
+      return (!('id' in oldData) || data.id == oldData.id) &&
+        (!('ownerId' in oldData) || data.ownerId == oldData.ownerId) &&
+        (!('teamId' in oldData) || data.teamId == oldData.teamId) &&
+        (!('createdAt' in oldData) || data.createdAt == oldData.createdAt) &&
+        data.updatedAt == request.time &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 80)) &&
+        (!('timeline' in data) || isValidTimelineList(data.timeline)) &&
+        (
+          (
+            data.diff(oldData).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) &&
+            (!('physicalStatus' in data) || (data.physicalStatus is string && data.physicalStatus.size() <= 100))
+          ) ||
+          (
+            data.diff(oldData).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) &&
+            (!('photoCount' in data) || (data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 50))
+          ) ||
+          (
+            data.diff(oldData).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) &&
+            (!('nfdNumber' in data) || (data.nfdNumber is string && data.nfdNumber.size() <= 40)) &&
+            (!('hasNfdFile' in data) || data.hasNfdFile is bool)
+          ) ||
+          data.diff(oldData).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
+          (
+            data.diff(oldData).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) &&
+            isValidClaimStatus(data.status)
+          )
+        );
     }
 
     function isValidAttachment(data, isTeamScope) {
@@ -413,34 +443,40 @@ service cloud.firestore {
 
         allow update: if isValidId(userId) && isValidId(claimId) &&
           isVerified() &&
-          isValidClaim(incoming(), false) &&
-          incoming().id == existing().id &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().updatedAt == request.time &&
+          (isOwner(userId) || isAdmin()) &&
           (
-            isAdmin() ||
+            isValidQuickClaimPatch(incoming(), existing()) ||
             (
-              isOwner(userId) && (
-                incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
+              isValidClaim(incoming(), false) &&
+              incoming().id == existing().id &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time &&
+              (
+                isAdmin() ||
                 (
-                  (
-                    incoming().brandId == existing().brandId ||
-                    exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
-                  ) &&
-                  (
-                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly([
-                      'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
-                      'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
-                      'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
-                      'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
-                      'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
-                    ])
+                  isOwner(userId) && (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
+                    (
+                      (
+                        incoming().brandId == existing().brandId ||
+                        exists(/databases/$(database)/documents/users/$(userId)/brands/$(incoming().brandId))
+                      ) &&
+                      (
+                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                        incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+                          'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
+                          'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
+                          'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
+                          'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+                        ])
+                      )
+                    )
                   )
                 )
               )
@@ -722,7 +758,7 @@ service cloud.firestore {
 
         allow create: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
-          isTeamMember(teamId) &&
+          (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           isValidClaim(incoming(), true) &&
           incoming().id == claimId &&
           incoming().teamId == teamId &&
@@ -733,65 +769,57 @@ service cloud.firestore {
 
         allow update: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
-          isTeamMember(teamId) &&
-          isValidClaim(incoming(), true) &&
-          incoming().id == existing().id &&
-          incoming().teamId == existing().teamId &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().updatedAt == request.time &&
+          (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
+            isValidQuickClaimPatch(incoming(), existing()) ||
             (
+              isValidClaim(incoming(), true) &&
+              incoming().id == existing().id &&
+              incoming().teamId == existing().teamId &&
+              incoming().ownerId == existing().ownerId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time &&
               (
-                incoming().brandId == existing().brandId ||
-                exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
-              ) &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
-                'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'originNfe',
-                'date', 'physicalStatus', 'trackingCode', 'reason', 'nfdNumber',
-                'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
-              ])
-            ) ||
-            (
-              (existing().status != 'Paga / Creditada' || isTeamOwner(teamId) || isTeamAdmin(teamId) || isAdmin()) &&
-              (
-                incoming().brandId == existing().brandId ||
-                exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
-              ) &&
-              (
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
-                  'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
-                  'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
-                  'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
-                  'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
-                ])
-              )
-            ) ||
-            (
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'deleteRequested', 'deleteRequestReason', 'deleteRequestedByUid',
-                'deleteRequestedByName', 'deleteRequestedAt', 'timeline', 'updatedByName', 'updatedAt'
-              ]) &&
-              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['nfdNumber', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['physicalStatus', 'timeline', 'updatedByName', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['timeline', 'updatedByName', 'updatedAt']) ||
                 (
-                  incoming().deleteRequested == true &&
-                  incoming().deleteRequestedByUid == request.auth.uid
+                  (
+                    incoming().brandId == existing().brandId ||
+                    exists(/databases/$(database)/documents/teams/$(teamId)/brands/$(incoming().brandId))
+                  ) &&
+                  (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentRef', 'nfdNumber', 'hasNfdFile', 'status', 'timeline', 'updatedByName', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'originType', 'storeName', 'requester', 'customerName', 'customerPhone',
+                      'saleDate', 'brandId', 'setaCode', 'product', 'shoeSize', 'pairsCount',
+                      'unitValue', 'value', 'originNfe', 'date', 'status', 'physicalStatus',
+                      'trackingCode', 'reason', 'paymentMethod', 'paymentRef', 'nfdNumber',
+                      'notes', 'photoCount', 'hasNfdFile', 'timeline', 'updatedByName', 'updatedAt'
+                    ])
+                  )
                 ) ||
                 (
-                  incoming().deleteRequested == false &&
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'deleteRequested', 'deleteRequestReason', 'deleteRequestedByUid',
+                    'deleteRequestedByName', 'deleteRequestedAt', 'timeline', 'updatedByName', 'updatedAt'
+                  ]) &&
                   (
-                    isTeamOwner(teamId) ||
-                    isTeamAdmin(teamId) ||
-                    isAdmin() ||
-                    existing().get('deleteRequestedByUid', '') == request.auth.uid
+                    (
+                      incoming().deleteRequested == true &&
+                      incoming().deleteRequestedByUid == request.auth.uid
+                    ) ||
+                    (
+                      incoming().deleteRequested == false &&
+                      (
+                        isTeamOwner(teamId) ||
+                        isTeamAdmin(teamId) ||
+                        isAdmin() ||
+                        existing().get('deleteRequestedByUid', '') == request.auth.uid
+                      )
+                    )
                   )
                 )
               )

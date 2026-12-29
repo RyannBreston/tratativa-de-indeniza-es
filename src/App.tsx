@@ -712,18 +712,8 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
-      const isTeamClaimRestricted =
-        workspaceTarget?.kind === 'team' &&
-        !canDeleteClaimsDirectly &&
-        (actionLabel === 'Atualizar tratativa' ||
-          actionLabel === 'Atualizar pagamento' ||
-          actionLabel === 'Alterar status' ||
-          actionLabel === 'Alterar status em lote' ||
-          actionLabel === 'Mover card no Kanban');
       showToast(
-        isTeamClaimRestricted
-          ? `${actionLabel}: na equipe, apenas donos ou administradores podem alterar status ou dados financeiros de tratativas "Paga / Creditada".`
-          : `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique seu login e tente novamente.`,
+        `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique seu login e tente novamente.`,
         'warning'
       );
     } else {
