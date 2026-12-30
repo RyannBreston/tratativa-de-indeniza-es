@@ -9,6 +9,7 @@ import {
   getClaimSlaInfo,
 } from '../utils/storage';
 import { PaymentBadge, SlaBadge, StatusBadge } from './Badges';
+import { SafeImage } from './SafeImage';
 
 const STAGGER_DELAY_CLASSES = [
   '[animation-delay:0ms]',
@@ -239,14 +240,14 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
       <div className="relative pt-3 border-t border-slate-300/40 dark:border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           {photos.slice(0, 3).map((p, idx) => (
-            <img
+            <SafeImage
               key={p.id}
               src={p.dataUrl}
               alt="Foto avaria"
               loading="lazy"
               decoding="async"
-              referrerPolicy="no-referrer"
               className={`w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105 group-hover:-translate-y-0.5`}
+              fallbackClassName="w-8 h-8 rounded-lg shrink-0"
             />
           ))}
           {photos.length > 3 && (

@@ -426,19 +426,20 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     skuMap,
   ]);
 
-  const hasActiveFilters =
-    Boolean(searchQuery.trim()) ||
-    storeFilter !== 'ALL' ||
-    brandFilter !== 'ALL' ||
-    statusFilter !== 'ALL' ||
-    paymentFilter !== 'ALL' ||
-    originFilter !== 'ALL' ||
-    physicalStatusFilter !== 'ALL' ||
-    filterSlaOverdueOnly ||
-    filterNoNfdOnly ||
-    filterNoPaymentOnly ||
-    filterLotAlertOnly ||
-    filterDeleteRequestedOnly;
+  const activeFiltersCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (storeFilter !== 'ALL' ? 1 : 0) +
+    (brandFilter !== 'ALL' ? 1 : 0) +
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    (paymentFilter !== 'ALL' ? 1 : 0) +
+    (originFilter !== 'ALL' ? 1 : 0) +
+    (physicalStatusFilter !== 'ALL' ? 1 : 0) +
+    (filterSlaOverdueOnly ? 1 : 0) +
+    (filterNoNfdOnly ? 1 : 0) +
+    (filterNoPaymentOnly ? 1 : 0) +
+    (filterLotAlertOnly ? 1 : 0) +
+    (filterDeleteRequestedOnly ? 1 : 0);
+  const hasActiveFilters = activeFiltersCount > 0;
 
   const clearAllFilters = () => {
     onSearchQueryChange('');
@@ -941,7 +942,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-400/30 hover:bg-rose-500/20 transition inline-flex items-center gap-1"
               >
                 <X className="w-3 h-3" />
-                <span>Limpar</span>
+                <span>Limpar filtros ({activeFiltersCount})</span>
               </button>
             )}
           </div>

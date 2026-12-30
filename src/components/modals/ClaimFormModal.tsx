@@ -19,6 +19,8 @@ import {
   parseNfdXml,
 } from '../../utils/storage';
 import { ChannelBadge } from '../Badges';
+import { SafeImage } from '../SafeImage';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 export interface ClaimFormPayload {
   originType: ClaimOriginType;
@@ -78,6 +80,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   onNotify,
 }) => {
   const [originType, setOriginType] = useState<ClaimOriginType>('Estoque / Loja');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   const [storeName, setStoreName] = useState(stores[0] || 'Matriz');
   const [requester, setRequester] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -455,7 +458,14 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md overflow-y-auto"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 sm:p-7 my-auto space-y-5">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingClaim ? `Editar tratativa ${editingClaim.protocol}` : 'Nova tratativa de indenização'}
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 sm:p-7 my-auto space-y-5 outline-none"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <h3 className="text-lg sm:text-xl font-bold">
@@ -1099,11 +1109,12 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
                     key={p.id}
                     className="relative group rounded-2xl overflow-hidden border border-white/60 shadow-sm aspect-square bg-slate-900/10"
                   >
-                    <img
+                    <SafeImage
                       src={p.dataUrl}
                       alt={`Preview ${idx + 1}`}
-                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
+                      fallbackClassName="w-full h-full"
+                      fallbackLabel="Indisponível"
                     />
                     <button
                       type="button"

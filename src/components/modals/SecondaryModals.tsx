@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Truck, CreditCard, Copy, MessageCircle, X } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../../types/indemnity';
+import { useModalA11y } from '../../hooks/useModalA11y';
+import { SafeImage } from '../SafeImage';
 import {
   formatCurrency,
   getBrandById,
@@ -13,6 +15,7 @@ export const LightboxModal: React.FC<{
   caption: string;
   onClose: () => void;
 }> = ({ src, caption, onClose }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(Boolean(src));
   if (!src) return null;
   return (
     <div
@@ -20,8 +23,13 @@ export const LightboxModal: React.FC<{
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-lg"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={caption || 'Evidência fotográfica'}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="max-w-4xl w-full flex flex-col items-center gap-3"
+        className="max-w-4xl w-full flex flex-col items-center gap-3 outline-none"
       >
         <div className="w-full flex items-center justify-between text-white px-2">
           <span className="text-xs sm:text-sm font-medium text-white/90">
@@ -35,11 +43,12 @@ export const LightboxModal: React.FC<{
             Fechar (ESC)
           </button>
         </div>
-        <img
+        <SafeImage
           src={src}
           alt={caption || 'Evidência ampliada'}
-          referrerPolicy="no-referrer"
           className="max-h-[80vh] w-auto rounded-2xl shadow-2xl border border-white/20 object-contain"
+          fallbackClassName="w-64 h-48 rounded-2xl"
+          fallbackLabel="Não foi possível carregar a imagem"
         />
       </div>
     </div>
@@ -52,6 +61,7 @@ export const ResetConfirmModal: React.FC<{
   onClose: () => void;
   onConfirm: () => void;
 }> = ({ isOpen, onClose, onConfirm }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   if (!isOpen) return null;
   return (
     <div
@@ -60,7 +70,14 @@ export const ResetConfirmModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Confirmar zerar dados"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4 outline-none"
+      >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5" />
@@ -102,6 +119,7 @@ export const StoresModal: React.FC<{
   onRemoveStore: (name: string) => void;
 }> = ({ isOpen, stores, onClose, onAddStore, onRemoveStore }) => {
   const [newName, setNewName] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   if (!isOpen) return null;
 
   const handleAdd = (e: React.FormEvent) => {
@@ -118,7 +136,14 @@ export const StoresModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Gerenciar lojas e filiais"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4 outline-none"
+      >
         <div className="flex items-center justify-between pb-2 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <h3 className="text-base font-bold">Gerenciar Lojas / Filiais</h3>
@@ -196,6 +221,7 @@ export const BatchChargeModal: React.FC<{
   onSendWhatsApp: (brandId: string, message: string) => void;
 }> = ({ brand, claims, onClose, onCopyMessage, onSendWhatsApp }) => {
   const [message, setMessage] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(Boolean(brand));
 
   const pendingClaims = brand
     ? claims.filter(
@@ -241,7 +267,14 @@ export const BatchChargeModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md overflow-y-auto"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-xl p-6 space-y-4 my-auto">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Cobrança consolidada ${brand.name}`}
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-xl p-6 space-y-4 my-auto outline-none"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400">
@@ -316,6 +349,7 @@ export const PickupManifestModal: React.FC<{
   onNotify: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }> = ({ isOpen, claims, brands, onClose, onGeneratePrint, onNotify }) => {
   const [carrier, setCarrier] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   const [driver, setDriver] = useState('');
   const [doc, setDoc] = useState('');
   const [plate, setPlate] = useState('');
@@ -391,7 +425,14 @@ export const PickupManifestModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md overflow-y-auto"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 space-y-4 my-auto">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Romaneio de coleta"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 space-y-4 my-auto outline-none"
+      >
         <div className="flex items-center justify-between pb-2.5 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <h3 className="text-lg font-bold flex items-center gap-2">
@@ -568,6 +609,7 @@ export const CreditUsageModal: React.FC<{
   onNotify,
 }) => {
   const [brandId, setBrandId] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [ref, setRef] = useState('');
@@ -619,7 +661,14 @@ export const CreditUsageModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingUsage ? 'Editar abatimento de crédito' : 'Registrar abatimento de crédito'}
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4 outline-none"
+      >
         <div className="flex items-center justify-between pb-2 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <h3 className="text-base font-bold flex items-center gap-2">
@@ -733,6 +782,7 @@ export const DuplicateWarningModal: React.FC<{
   onClose: () => void;
   onConfirmForce: () => void;
 }> = ({ duplicateClaim, brands, onClose, onConfirmForce }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(Boolean(duplicateClaim));
   if (!duplicateClaim) return null;
   const brand = getBrandById(brands, duplicateClaim.brandId);
 
@@ -743,7 +793,14 @@ export const DuplicateWarningModal: React.FC<{
       }}
       className="modal-overlay fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Aviso de tratativa duplicada"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4 outline-none"
+      >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5" />

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -21,6 +22,8 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
+
   if (!isOpen) return null;
 
   return (
@@ -30,7 +33,14 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Atalhos de teclado"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-md p-6 space-y-4 outline-none"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">

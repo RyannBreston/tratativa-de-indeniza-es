@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useModalA11y } from '../../hooks/useModalA11y';
+import { SafeImage } from '../SafeImage';
 import {
   X,
   MessageCircle,
@@ -99,6 +101,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   const [timelineNote, setTimelineNote] = useState('');
   const [isDeleteRequestFormOpen, setIsDeleteRequestFormOpen] = useState(false);
   const [deleteReasonInput, setDeleteReasonInput] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(Boolean(claim));
 
   if (!claim) return null;
 
@@ -178,7 +181,14 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-md overflow-y-auto"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 sm:p-7 my-auto space-y-5">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detalhes da tratativa ${claim.protocol}`}
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 sm:p-7 my-auto space-y-5 outline-none"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-300/40 dark:border-white/10">
           <div>
@@ -643,11 +653,14 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                   }
                   className="group relative rounded-2xl overflow-hidden aspect-video border border-white/60 shadow cursor-zoom-in"
                 >
-                  <img
+                  <SafeImage
                     src={p.dataUrl}
                     alt={`Evidência ${idx + 1}`}
-                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                    fallbackClassName="w-full h-full"
+                    fallbackLabel="Foto indisponível"
                   />
                   {onRemovePhoto && (
                     <button

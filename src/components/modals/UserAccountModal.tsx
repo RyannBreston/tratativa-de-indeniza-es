@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BadgeCheck,
   Check,
   Cloud,
   Copy,
@@ -11,6 +12,7 @@ import {
   Mail,
   PlusCircle,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
   ShieldOff,
@@ -33,7 +35,84 @@ import {
   getOrCreateTeamLeaveCode,
   regenerateTeamLeaveCode,
 } from '../../services/firestoreSync';
-import type { TeamInfo, TeamMember, ToastType, UserProfileData } from '../../types/indemnity';
+import { copyTextToClipboard } from '../../utils/storage';
+import { useModalA11y } from '../../hooks/useModalA11y';
+import type {
+  TeamInfo,
+  TeamMember,
+  ToastType,
+  UserProfileData,
+} from '../../types/indemnity';
+
+function getInitials(name?: string, fallback?: string): string {
+  return (name || fallback || 'U')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+}
+
+function isValidAvatarUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+interface ProfileAvatarProps {
+  src?: string;
+  name: string;
+  fallbackText?: string;
+  sizeClass: string;
+  textClass: string;
+  ringClass?: string;
+  gradientClass?: string;
+}
+
+const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
+  src,
+  name,
+  fallbackText,
+  sizeClass,
+  textClass,
+  ringClass = 'ring-2 ring-white/60 dark:ring-white/15',
+  gradientClass = 'bg-gradient-to-br from-sky-500 to-indigo-600',
+}) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const cleanSrc = (src || '').trim();
+  const showImage = Boolean(cleanSrc && isValidAvatarUrl(cleanSrc) && !failed);
+
+  if (showImage) {
+    return (
+      <img
+        src={cleanSrc}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${sizeClass} object-cover shadow-sm shrink-0 ${ringClass}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} ${gradientClass} text-white font-bold ${textClass} flex items-center justify-center shadow-sm shrink-0 ${ringClass}`}
+    >
+      {getInitials(name, fallbackText)}
+    </div>
+  );
+};
 
 interface UserAccountModalProps {
   isOpen: boolean;
@@ -46,7 +125,11 @@ interface UserAccountModalProps {
   isAdmin?: boolean;
   onNotify?: (msg: string, type: ToastType) => void;
   onClose: () => void;
-  onSaveProfile: (patch: { displayName: string; storeName: string; roleTitle: string }) => Promise<void>;
+  onSaveProfile: (patch: {
+    displayName: string;
+    storeName: string;
+    roleTitle: string;
+  }) => Promise<void>;
   onMigrateLegacyToAccount: () => Promise<void>;
   onCreateTeam: (teamName: string, migrateCurrent: boolean) => Promise<void>;
   onJoinTeam: (inviteCode: string) => Promise<void>;
@@ -81,12 +164,16 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   onSignOut,
 }) => {
   const [section, setSection] = useState<'profile' | 'team'>('profile');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   const [displayName, setDisplayName] = useState(userProfile.displayName);
   const [storeName, setStoreName] = useState(userProfile.storeName);
   const [roleTitle, setRoleTitle] = useState(userProfile.roleTitle);
   const [isSaving, setIsSaving] = useState(false);
+  const [profileSavedNotice, setProfileSavedNotice] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
 
-  // Admin password change states
+  // Account password change states
   const [showPasswordPanel, setShowPasswordPanel] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -115,6 +202,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setDisplayName(userProfile.displayName);
     setStoreName(userProfile.storeName);
     setRoleTitle(userProfile.roleTitle);
+    setProfileSavedNotice(false);
+    setConfirmingSignOut(false);
     setNewTeamName(userProfile.storeName ? `Equipe ${userProfile.storeName}` : 'Equipe da Loja');
     setTeamError(null);
     setShowPasswordPanel(false);
@@ -126,6 +215,14 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setShowLeaveForm(false);
     setLeaveCodeInput('');
   }, [isOpen, userProfile]);
+
+  const storeOptions = useMemo(() => {
+    const clean = new Set(stores.filter(Boolean));
+    if (userProfile.storeName) clean.add(userProfile.storeName);
+    if (storeName) clean.add(storeName);
+    if (clean.size === 0) clean.add('Matriz');
+    return Array.from(clean);
+  }, [stores, userProfile.storeName, storeName]);
 
   const activeTeamId = teamInfo?.id || '';
   const isOwnerOfTeam = Boolean(teamInfo && teamInfo.ownerId === userProfile.uid);
@@ -159,8 +256,23 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     ? 'Proprietário (ADM)'
     : currentTeamMember?.role === 'admin'
     ? 'Administrador'
-    : 'Colaborador';
-  const canManagePasswords = Boolean(isAdmin || isTeamOwner);
+    : teamInfo
+    ? 'Colaborador'
+    : isAdmin
+    ? 'Administrador'
+    : 'Conta Pessoal';
+  const canManageTeamPasswords = Boolean(isAdmin || isTeamOwner);
+
+  const authUser = auth.currentUser;
+  const providerIds = authUser?.providerData?.map((p) => p.providerId) || [];
+  const hasPasswordProvider = providerIds.includes('password');
+  const hasGoogleProvider = providerIds.includes('google.com');
+  const isEmailVerified = Boolean(authUser?.emailVerified);
+
+  const isDirty =
+    displayName.trim() !== (userProfile.displayName || '').trim() ||
+    storeName.trim() !== (userProfile.storeName || '').trim() ||
+    roleTitle.trim() !== (userProfile.roleTitle || '').trim();
 
   const mapAuthPasswordError = (err: unknown): string => {
     const code =
@@ -222,7 +334,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
       setNewPassword('');
       setConfirmNewPassword('');
       setPasswordSuccess('Senha alterada com sucesso!');
-      onNotify?.('Sua senha de administrador foi atualizada com sucesso!', 'success');
+      onNotify?.('Sua senha foi atualizada com sucesso!', 'success');
     } catch (err) {
       setPasswordError(mapAuthPasswordError(err));
     } finally {
@@ -267,11 +379,21 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     }
   };
 
-  const initials = (userProfile.displayName || userProfile.email || 'U')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('');
+  const handleResetProfileDraft = () => {
+    setDisplayName(userProfile.displayName);
+    setStoreName(userProfile.storeName);
+    setRoleTitle(userProfile.roleTitle);
+    setProfileSavedNotice(false);
+  };
+
+  const handleCopyEmail = async () => {
+    if (!userProfile.email) return;
+    const ok = await copyTextToClipboard(userProfile.email);
+    if (ok) {
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 2000);
+    }
+  };
 
   const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -282,7 +404,10 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
         storeName: storeName.trim() || 'Matriz',
         roleTitle: roleTitle.trim() || 'Operador de Indenizações',
       });
-      onClose();
+      setProfileSavedNotice(true);
+      window.setTimeout(() => setProfileSavedNotice(false), 2600);
+    } catch {
+      setProfileSavedNotice(false);
     } finally {
       setIsSaving(false);
     }
@@ -327,23 +452,19 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
 
   const handleCopyInviteCode = async () => {
     if (!teamInfo?.inviteCode) return;
-    try {
-      await navigator.clipboard.writeText(teamInfo.inviteCode);
+    const ok = await copyTextToClipboard(teamInfo.inviteCode);
+    if (ok) {
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // Clipboard fallback not needed; user sees code directly
     }
   };
 
   const handleCopyLeaveCode = async () => {
     if (!leaveAuthCode) return;
-    try {
-      await navigator.clipboard.writeText(leaveAuthCode);
+    const ok = await copyTextToClipboard(leaveAuthCode);
+    if (ok) {
       setCopiedLeaveCode(true);
       window.setTimeout(() => setCopiedLeaveCode(false), 2000);
-    } catch {
-      // User sees code directly
     }
   };
 
@@ -398,27 +519,78 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-md"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
-          <div className="flex items-center gap-3 min-w-0">
-            {userProfile.photoUrl ? (
-              <img
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Perfil e conta de usuário"
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-5 outline-none"
+      >
+        {/* Hero Profile Header */}
+        <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-300/40 dark:border-white/10">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="relative shrink-0">
+              <ProfileAvatar
                 src={userProfile.photoUrl}
-                alt={userProfile.displayName}
-                referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-2xl object-cover border border-white/60 shadow-sm shrink-0"
+                name={displayName || userProfile.displayName}
+                fallbackText={userProfile.email}
+                sizeClass="w-14 h-14 rounded-2xl"
+                textClass="text-base"
+                ringClass={
+                  teamInfo
+                    ? 'ring-2 ring-indigo-500/40 dark:ring-indigo-400/40'
+                    : 'ring-2 ring-sky-500/35 dark:ring-white/20'
+                }
+                gradientClass={
+                  teamInfo
+                    ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                    : 'bg-gradient-to-br from-sky-500 to-indigo-600'
+                }
               />
-            ) : (
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-bold text-sm flex items-center justify-center shadow-sm shrink-0">
-                {initials}
+              <span
+                title={teamInfo ? 'Equipe ativa' : 'Espaço pessoal'}
+                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 ${
+                  teamInfo ? 'bg-indigo-500' : 'bg-emerald-500'
+                }`}
+              />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-base font-bold truncate text-slate-900 dark:text-white">
+                  {displayName.trim() || userProfile.displayName}
+                </h3>
+                {isEmailVerified && (
+                  <BadgeCheck
+                    className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0"
+                    aria-label="E-mail verificado"
+                  />
+                )}
               </div>
-            )}
-            <div className="min-w-0">
-              <h3 className="text-base font-bold truncate">{userProfile.displayName}</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {userProfile.email}
+              <p className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 truncate">
+                {currentTeamRoleLabel}
+                {userProfile.storeName ? ` · ${userProfile.storeName}` : ''}
               </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {userProfile.email}
+                </p>
+                {userProfile.email && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyEmail()}
+                    title="Copiar e-mail"
+                    aria-label="Copiar e-mail da conta"
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-500/10 transition shrink-0"
+                  >
+                    {copiedEmail ? (
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -426,7 +598,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="p-1.5 rounded-full hover:bg-slate-500/10"
+            className="p-1.5 rounded-full hover:bg-slate-500/10 transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -516,8 +688,12 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   <input
                     type="text"
                     value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
+                    onChange={(e) => {
+                      setDisplayName(e.target.value);
+                      setProfileSavedNotice(false);
+                    }}
                     maxLength={80}
+                    placeholder="Seu nome completo"
                     className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
                   />
                 </div>
@@ -529,11 +705,14 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   <div className="relative">
                     <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <select
-                      value={stores.includes(storeName) ? storeName : stores[0] || 'Matriz'}
-                      onChange={(e) => setStoreName(e.target.value)}
+                      value={storeOptions.includes(storeName) ? storeName : storeOptions[0]}
+                      onChange={(e) => {
+                        setStoreName(e.target.value);
+                        setProfileSavedNotice(false);
+                      }}
                       className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
                     >
-                      {stores.map((s) => (
+                      {storeOptions.map((s) => (
                         <option key={s} value={s}>
                           {s}
                         </option>
@@ -546,7 +725,10 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   <input
                     type="text"
                     value={roleTitle}
-                    onChange={(e) => setRoleTitle(e.target.value)}
+                    onChange={(e) => {
+                      setRoleTitle(e.target.value);
+                      setProfileSavedNotice(false);
+                    }}
                     maxLength={50}
                     placeholder="Operador de Indenizações"
                     className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
@@ -554,15 +736,66 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
+              {(isDirty || profileSavedNotice) && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[11px] font-medium border ${
+                    profileSavedNotice
+                      ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-400/30 text-amber-800 dark:text-amber-200'
+                  }`}
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sair da Conta</span>
-                </button>
+                  <span className="inline-flex items-center gap-1.5">
+                    {profileSavedNotice ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Alterações do perfil salvas na nuvem.</span>
+                      </>
+                    ) : (
+                      <span>Você tem alterações não salvas.</span>
+                    )}
+                  </span>
+                  {isDirty && !profileSavedNotice && (
+                    <button
+                      type="button"
+                      onClick={handleResetProfileDraft}
+                      className="inline-flex items-center gap-1 font-semibold hover:underline"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Desfazer</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-300/40 dark:border-white/10">
+                {confirmingSignOut ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void onSignOut()}
+                      className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Confirmar saída</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingSignOut(false)}
+                      className="apple-btn-secondary px-2.5 py-2 text-xs font-medium"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingSignOut(true)}
+                    className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sair da Conta</span>
+                  </button>
+                )}
 
                 <div className="flex items-center gap-2">
                   <button
@@ -574,8 +807,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSaving}
-                    className="apple-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    disabled={isSaving || !isDirty}
+                    className="apple-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{isSaving ? 'Salvando...' : 'Salvar Perfil'}</span>
@@ -584,130 +817,142 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
               </div>
             </form>
 
-            {canManagePasswords && (
-              <div className="pt-3 border-t border-slate-300/40 dark:border-white/10 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPasswordPanel((v) => !v);
-                    setPasswordError(null);
-                    setPasswordSuccess(null);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/8 dark:hover:bg-white/10 border border-slate-300/40 dark:border-white/10 transition text-left"
-                >
-                  <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
-                    <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <span>Trocar Senha (Administrador)</span>
-                  </span>
-                  <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                    {showPasswordPanel ? 'Ocultar' : 'Abrir'}
-                  </span>
-                </button>
-
-                {showPasswordPanel && (
-                  <form
-                    onSubmit={handleChangeOwnPassword}
-                    className="p-4 rounded-2xl bg-white/55 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3"
+            {/* Security & Password Section (All Users) */}
+            <div className="pt-3 border-t border-slate-300/40 dark:border-white/10 space-y-3">
+              {hasPasswordProvider || canManageTeamPasswords ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPasswordPanel((v) => !v);
+                      setPasswordError(null);
+                      setPasswordSuccess(null);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/8 dark:hover:bg-white/10 border border-slate-300/40 dark:border-white/10 transition text-left"
                   >
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Atualize sua senha de acesso informando a senha atual ou envie um link oficial de redefinição para o seu e-mail.
-                    </p>
+                    <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                      <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>Segurança e Senha</span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                      {showPasswordPanel ? 'Ocultar' : 'Gerenciar'}
+                    </span>
+                  </button>
 
-                    {passwordError && (
-                      <div
-                        role="alert"
-                        className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200"
-                      >
-                        {passwordError}
-                      </div>
-                    )}
-                    {passwordSuccess && (
-                      <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs font-semibold text-emerald-700 dark:text-emerald-200">
-                        {passwordSuccess}
-                      </div>
-                    )}
+                  {showPasswordPanel && (
+                    <form
+                      onSubmit={handleChangeOwnPassword}
+                      className="p-4 rounded-2xl bg-white/55 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3"
+                    >
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Atualize sua senha informando a senha atual ou envie um link oficial de redefinição para o seu e-mail.
+                      </p>
 
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1">
-                        Senha atual *
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showPassFields ? 'text' : 'password'}
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="Digite sua senha atual"
-                          autoComplete="current-password"
-                          className="glass-input w-full pl-3 pr-9 py-2 text-xs sm:text-sm"
-                        />
+                      {passwordError && (
+                        <div
+                          role="alert"
+                          className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200"
+                        >
+                          {passwordError}
+                        </div>
+                      )}
+                      {passwordSuccess && (
+                        <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 text-xs font-semibold text-emerald-700 dark:text-emerald-200">
+                          {passwordSuccess}
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">
+                          Senha atual *
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassFields ? 'text' : 'password'}
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            placeholder="Digite sua senha atual"
+                            autoComplete="current-password"
+                            className="glass-input w-full pl-3 pr-9 py-2 text-xs sm:text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassFields((v) => !v)}
+                            aria-label={showPassFields ? 'Ocultar senhas' : 'Mostrar senhas'}
+                            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 absolute right-1.5 top-1/2 -translate-y-1/2"
+                          >
+                            {showPassFields ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold mb-1">
+                            Nova senha *
+                          </label>
+                          <input
+                            type={showPassFields ? 'text' : 'password'}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Mín. 6 caracteres"
+                            autoComplete="new-password"
+                            className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold mb-1">
+                            Confirmar nova senha *
+                          </label>
+                          <input
+                            type={showPassFields ? 'text' : 'password'}
+                            value={confirmNewPassword}
+                            onChange={(e) => setConfirmNewPassword(e.target.value)}
+                            placeholder="Repita a nova senha"
+                            autoComplete="new-password"
+                            className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => setShowPassFields((v) => !v)}
-                          aria-label={showPassFields ? 'Ocultar senhas' : 'Mostrar senhas'}
-                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 absolute right-1.5 top-1/2 -translate-y-1/2"
+                          disabled={passwordBusy}
+                          onClick={() => void handleSendPasswordReset(userProfile.email)}
+                          className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                         >
-                          {showPassFields ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>Enviar link por e-mail</span>
+                        </button>
+
+                        <button
+                          type="submit"
+                          disabled={passwordBusy}
+                          className="apple-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>{passwordBusy ? 'Alterando...' : 'Atualizar Senha'}</span>
                         </button>
                       </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-semibold mb-1">
-                          Nova senha *
-                        </label>
-                        <input
-                          type={showPassFields ? 'text' : 'password'}
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Mín. 6 caracteres"
-                          autoComplete="new-password"
-                          className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold mb-1">
-                          Confirmar nova senha *
-                        </label>
-                        <input
-                          type={showPassFields ? 'text' : 'password'}
-                          value={confirmNewPassword}
-                          onChange={(e) => setConfirmNewPassword(e.target.value)}
-                          placeholder="Repita a nova senha"
-                          autoComplete="new-password"
-                          className="glass-input w-full px-3 py-2 text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={passwordBusy}
-                        onClick={() => void handleSendPasswordReset(userProfile.email)}
-                        className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>Enviar link por e-mail</span>
-                      </button>
-
-                      <button
-                        type="submit"
-                        disabled={passwordBusy}
-                        className="apple-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>{passwordBusy ? 'Alterando...' : 'Atualizar Senha'}</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
+                    </form>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/35 dark:border-white/10">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {hasGoogleProvider
+                      ? 'Login protegido pela sua conta Google. Gerencie senha e segurança diretamente nas configurações do Google.'
+                      : 'Segurança gerenciada pelo seu provedor de login.'}
+                  </p>
+                </div>
+              )}
+            </div>
           </>
         ) : (
           <div className="space-y-4">
@@ -858,16 +1103,33 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                           key={m.uid}
                           className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10"
                         >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {m.displayName}
-                              {m.uid === userProfile.uid ? ' (Você)' : ''}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {m.email} · {memberRoleLabel}
-                            </p>
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <ProfileAvatar
+                              src={m.uid === userProfile.uid ? userProfile.photoUrl : m.photoUrl}
+                              name={m.displayName}
+                              fallbackText={m.email}
+                              sizeClass="w-8 h-8 rounded-xl"
+                              textClass="text-[11px]"
+                              ringClass="ring-1 ring-slate-300/60 dark:ring-white/15"
+                              gradientClass={
+                                m.role === 'owner'
+                                  ? 'bg-gradient-to-br from-amber-500 to-orange-600'
+                                  : m.role === 'admin'
+                                  ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                                  : 'bg-gradient-to-br from-sky-500 to-cyan-600'
+                              }
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                {m.displayName}
+                                {m.uid === userProfile.uid ? ' (Você)' : ''}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {m.email} · {memberRoleLabel}
+                              </p>
+                            </div>
                           </div>
-                          {canManagePasswords && m.uid !== userProfile.uid && (
+                          {canManageTeamPasswords && m.uid !== userProfile.uid && (
                             <div className="flex items-center gap-1 shrink-0">
                               {canToggleRole && onUpdateMemberRole && (
                                 <button

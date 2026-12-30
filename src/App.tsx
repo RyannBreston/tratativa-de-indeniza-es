@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
@@ -15,12 +15,14 @@ import type {
   TeamInfo,
   TeamMember,
   ThemeMode,
+  ToastAction,
   ToastItem,
   ToastType,
   UserProfileData,
   ViewMode,
   WorkspaceTarget,
 } from './types/indemnity';
+import { parseBackupJsonText, parseSetaCsvText } from './utils/importParsers';
 import {
   buildBoxLabelHtml,
   buildClaimSummaryText,
@@ -65,6 +67,7 @@ import {
   updateClaimTimelineInCloud,
   requestClaimDeletionInCloud,
   clearClaimDeletionRequestInCloud,
+  updateTeamMemberProfileInCloud,
   updateTeamMemberRole,
   updateTeamStoresInCloud,
   updateUserProfileInCloud,
@@ -76,28 +79,59 @@ import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { LoginScreen } from './components/LoginScreen';
 import { DashboardTab } from './components/DashboardTab';
-import { ApprovedTab } from './components/ApprovedTab';
-import { BrandsTab } from './components/BrandsTab';
-import { ReportTab } from './components/ReportTab';
 import { DevProfileModal } from './components/GitHubDevSeal';
-import {
-  ClaimFormModal,
-  type ClaimFormPayload,
-} from './components/modals/ClaimFormModal';
-import { BrandFormModal } from './components/modals/BrandFormModal';
-import { ClaimDetailModal } from './components/modals/ClaimDetailModal';
+import type { ClaimFormPayload } from './components/modals/ClaimFormModal';
 import { DiscardReasonModal } from './components/modals/DiscardReasonModal';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
-import { UserAccountModal } from './components/modals/UserAccountModal';
-import {
-  BatchChargeModal,
-  CreditUsageModal,
-  DuplicateWarningModal,
-  LightboxModal,
-  PickupManifestModal,
-  ResetConfirmModal,
-  StoresModal,
-} from './components/modals/SecondaryModals';
+
+const ApprovedTab = lazy(() =>
+  import('./components/ApprovedTab').then((m) => ({ default: m.ApprovedTab }))
+);
+const BrandsTab = lazy(() =>
+  import('./components/BrandsTab').then((m) => ({ default: m.BrandsTab }))
+);
+const ReportTab = lazy(() =>
+  import('./components/ReportTab').then((m) => ({ default: m.ReportTab }))
+);
+const ClaimFormModal = lazy(() =>
+  import('./components/modals/ClaimFormModal').then((m) => ({ default: m.ClaimFormModal }))
+);
+const BrandFormModal = lazy(() =>
+  import('./components/modals/BrandFormModal').then((m) => ({ default: m.BrandFormModal }))
+);
+const ClaimDetailModal = lazy(() =>
+  import('./components/modals/ClaimDetailModal').then((m) => ({ default: m.ClaimDetailModal }))
+);
+const UserAccountModal = lazy(() =>
+  import('./components/modals/UserAccountModal').then((m) => ({ default: m.UserAccountModal }))
+);
+const BatchChargeModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.BatchChargeModal }))
+);
+const CreditUsageModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.CreditUsageModal }))
+);
+const DuplicateWarningModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.DuplicateWarningModal }))
+);
+const LightboxModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.LightboxModal }))
+);
+const PickupManifestModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.PickupManifestModal }))
+);
+const ResetConfirmModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.ResetConfirmModal }))
+);
+const StoresModal = lazy(() =>
+  import('./components/modals/SecondaryModals').then((m) => ({ default: m.StoresModal }))
+);
+
+const LazyTabFallback = () => (
+  <div className="liquid-glass p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+    Carregando seção...
+  </div>
+);
 
 const DEFAULT_USER_PROFILE: UserProfileData = {
   uid: '',
@@ -188,14 +222,23 @@ export default function App() {
   // Toasts & Scroll Top
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const pendingDeleteTimersRef = useRef<Map<string, number>>(new Map());
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
-  }, []);
+  const showToast = useCallback(
+    (
+      message: string,
+      type: ToastType = 'info',
+      options?: { action?: ToastAction; durationMs?: number }
+    ) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, message, type, action: options?.action }]);
+      const duration = options?.durationMs ?? (options?.action ? 5600 : 3600);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+    },
+    []
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -808,13 +851,30 @@ export default function App() {
       );
       return;
     }
+    if (creditUsages.some((u) => u.brandId === brandId)) {
+      showToast(
+        'Não é possível excluir uma marca com histórico de créditos vinculados.',
+        'warning'
+      );
+      return;
+    }
+    const prevBrand = brands.find((b) => b.id === brandId);
+    if (!prevBrand) return;
     setBrands((prev) => prev.filter((b) => b.id !== brandId));
     if (workspaceTarget) {
-      void deleteBrandFromCloud(workspaceTarget, brandId).catch((err) =>
-        syncErrorToast('Remover marca', err)
-      );
+      void deleteBrandFromCloud(workspaceTarget, brandId)
+        .then(() => {
+          showToast('Marca removida com sucesso.', 'info');
+        })
+        .catch((err) => {
+          setBrands((prev) =>
+            prev.some((b) => b.id === prevBrand.id) ? prev : [prevBrand, ...prev]
+          );
+          syncErrorToast('Remover marca', err);
+        });
+    } else {
+      showToast('Marca removida com sucesso.', 'info');
     }
-    showToast('Marca removida com sucesso.', 'info');
   };
 
   const commitSaveClaim = (payload: ClaimFormPayload, editingId: string | null) => {
@@ -968,17 +1028,27 @@ export default function App() {
       });
     });
 
+    const previousById = new Map<string, Claim>();
+    toUpdate.forEach((c) => previousById.set(c.id, c));
+
     setClaims((prev) => prev.map((c) => updatedMap.get(c.id) ?? c));
 
     if (workspaceTarget) {
+      const targetWs = workspaceTarget;
       updatedMap.forEach((uc) => {
         void updateClaimStatusInCloud(
-          workspaceTarget,
+          targetWs,
           uc.id,
           targetStatus,
           uc.timeline,
           actorName
-        ).catch((err) =>
+        ).catch((err) => {
+          const prevItem = previousById.get(uc.id);
+          if (prevItem) {
+            setClaims((prev) =>
+              prev.map((c) => (c.id === prevItem.id ? prevItem : c))
+            );
+          }
           syncErrorToast(
             source === 'kanban'
               ? 'Mover card no Kanban'
@@ -986,20 +1056,42 @@ export default function App() {
                 ? 'Alterar status em lote'
                 : 'Alterar status',
             err
-          )
-        );
+          );
+        });
       });
     }
 
+    const undoStatusUpdate = () => {
+      setClaims((prev) => prev.map((c) => previousById.get(c.id) ?? c));
+      if (workspaceTarget) {
+        const targetWs = workspaceTarget;
+        previousById.forEach((orig) => {
+          void updateClaimStatusInCloud(
+            targetWs,
+            orig.id,
+            orig.status,
+            orig.timeline,
+            actorName
+          ).catch((err) => syncErrorToast('Desfazer alteração de status', err));
+        });
+      }
+      showToast('Alteração de status desfeita.', 'info');
+    };
+
     if (source === 'quick') {
-      showToast(`Status atualizado para "${targetStatus}".`, 'success');
+      showToast(`Status atualizado para "${targetStatus}".`, 'success', {
+        action: { label: 'Desfazer', onClick: undoStatusUpdate },
+      });
     } else if (source === 'kanban') {
       const first = toUpdate[0];
-      showToast(`${first.protocol} movida para "${targetStatus}"!`, 'success');
+      showToast(`${first.protocol} movida para "${targetStatus}"!`, 'success', {
+        action: { label: 'Desfazer', onClick: undoStatusUpdate },
+      });
     } else {
       showToast(
         `${toUpdate.length} tratativa(s) atualizada(s) para "${targetStatus}".`,
-        'success'
+        'success',
+        { action: { label: 'Desfazer', onClick: undoStatusUpdate } }
       );
     }
   };
@@ -1321,21 +1413,66 @@ export default function App() {
       return;
     }
     const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
     const actorName = userProfile.displayName || firebaseUser?.email || 'ADM';
-    setClaims((prev) => prev.filter((c) => c.id !== claimId));
-    setDetailClaimId(null);
-    if (workspaceTarget) {
-      void deleteClaimFromCloud(workspaceTarget, claimId).catch((err) =>
-        syncErrorToast('Remover tratativa', err)
-      );
+
+    // Cancel any existing pending delete timer for the same claim
+    const prevTimer = pendingDeleteTimersRef.current.get(claimId);
+    if (prevTimer) {
+      window.clearTimeout(prevTimer);
+      pendingDeleteTimersRef.current.delete(claimId);
     }
-    if (target?.deleteRequested) {
+
+    setClaims((prev) => prev.filter((c) => c.id !== claimId));
+    setDetailClaimId((curr) => (curr === claimId ? null : curr));
+
+    const commitDelete = () => {
+      pendingDeleteTimersRef.current.delete(claimId);
+      if (!workspaceTarget) return;
+      void deleteClaimFromCloud(workspaceTarget, claimId)
+        .then((res) => {
+          if (res.failedAttachments > 0) {
+            showToast(
+              `Tratativa removida, mas ${res.failedAttachments} anexo(s) não puderam ser limpos na nuvem.`,
+              'warning'
+            );
+          }
+        })
+        .catch((err) => {
+          setClaims((prev) =>
+            prev.some((c) => c.id === target.id) ? prev : [target, ...prev]
+          );
+          syncErrorToast('Remover tratativa', err);
+        });
+    };
+
+    if (workspaceTarget) {
+      const timerId = window.setTimeout(commitDelete, 5200);
+      pendingDeleteTimersRef.current.set(claimId, timerId);
+    }
+
+    const undoDelete = () => {
+      const activeTimer = pendingDeleteTimersRef.current.get(claimId);
+      if (activeTimer) {
+        window.clearTimeout(activeTimer);
+        pendingDeleteTimersRef.current.delete(claimId);
+      }
+      setClaims((prev) =>
+        prev.some((c) => c.id === target.id) ? prev : [target, ...prev]
+      );
+      showToast(`Exclusão de ${target.protocol} desfeita.`, 'info');
+    };
+
+    if (target.deleteRequested) {
       showToast(
         `Exclusão de ${target.protocol} autorizada por ${actorName} (solicitada por ${target.deleteRequestedByName || 'membro'}).`,
-        'success'
+        'success',
+        { action: { label: 'Desfazer', onClick: undoDelete } }
       );
     } else {
-      showToast('Tratativa removida do sistema.', 'info');
+      showToast(`Tratativa ${target.protocol} removida.`, 'info', {
+        action: { label: 'Desfazer', onClick: undoDelete },
+      });
     }
   };
 
@@ -1601,13 +1738,23 @@ export default function App() {
       );
       return;
     }
+    const prevUsage = creditUsages.find((u) => u.id === usageId);
+    if (!prevUsage) return;
     setCreditUsages((prev) => prev.filter((u) => u.id !== usageId));
     if (workspaceTarget) {
-      void deleteCreditUsageFromCloud(workspaceTarget, usageId).catch((err) =>
-        syncErrorToast('Remover abatimento', err)
-      );
+      void deleteCreditUsageFromCloud(workspaceTarget, usageId)
+        .then(() => {
+          showToast('Lançamento de abatimento removido.', 'info');
+        })
+        .catch((err) => {
+          setCreditUsages((prev) =>
+            prev.some((u) => u.id === prevUsage.id) ? prev : [prevUsage, ...prev]
+          );
+          syncErrorToast('Remover abatimento', err);
+        });
+    } else {
+      showToast('Lançamento de abatimento removido.', 'info');
     }
-    showToast('Lançamento de abatimento removido.', 'info');
   };
 
   const persistWorkspaceStores = (nextStores: string[]) => {
@@ -1675,47 +1822,58 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
-        const parsed = JSON.parse(String(ev.target?.result || ''));
-        if (!Array.isArray(parsed.brands) || !Array.isArray(parsed.claims)) {
-          showToast('Arquivo de backup inválido.', 'error');
-          return;
-        }
-        const nextBrandsArr = parsed.brands as Brand[];
-        const nextClaimsArr = parsed.claims as Claim[];
-        const nextStoresArr: string[] =
-          Array.isArray(parsed.stores) && parsed.stores.length > 0
-            ? parsed.stores
-            : ['Matriz'];
-        const nextUsagesArr: CreditUsage[] = Array.isArray(parsed.creditUsages)
-          ? parsed.creditUsages
-          : [];
+        const result = parseBackupJsonText(String(ev.target?.result || ''));
+        const prevBrands = brands;
+        const prevClaims = claims;
+        const prevStores = stores;
+        const prevUsages = creditUsages;
 
-        setBrands(nextBrandsArr);
-        setClaims(nextClaimsArr);
-        setStores(nextStoresArr);
-        setCreditUsages(nextUsagesArr);
+        setBrands(result.brands);
+        setClaims(result.claims);
+        setStores(result.stores);
+        setCreditUsages(result.creditUsages);
 
         if (workspaceTarget) {
           void syncLocalWorkspaceToCloud(
             workspaceTarget,
-            nextBrandsArr,
-            nextClaimsArr,
-            nextUsagesArr,
+            result.brands,
+            result.claims,
+            result.creditUsages,
             userProfile.displayName
           )
-            .then(() => persistWorkspaceStores(nextStoresArr))
-            .catch((err) => syncErrorToast('Sincronizar backup', err));
+            .then(() => persistWorkspaceStores(result.stores))
+            .then(() => {
+              const extra =
+                result.warnings.length > 0
+                  ? ` (${result.warnings.length} item(ns) ignorado(s): ${result.warnings[0]})`
+                  : '';
+              showToast(
+                `Backup restaurado: ${result.brands.length} marca(s) e ${result.claims.length} tratativa(s).${extra}`,
+                result.warnings.length > 0 ? 'warning' : 'success'
+              );
+            })
+            .catch((err) => {
+              setBrands(prevBrands);
+              setClaims(prevClaims);
+              setStores(prevStores);
+              setCreditUsages(prevUsages);
+              syncErrorToast('Sincronizar backup', err);
+            });
+        } else {
+          showToast(
+            `Backup restaurado: ${result.brands.length} marca(s) e ${result.claims.length} tratativa(s).`,
+            result.warnings.length > 0 ? 'warning' : 'success'
+          );
         }
-
-        showToast(
-          `Backup restaurado: ${parsed.brands.length} marca(s) e ${parsed.claims.length} tratativa(s).`,
-          'success'
-        );
-      } catch {
-        showToast('Não foi possível ler o arquivo JSON.', 'error');
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível ler o arquivo JSON.';
+        showToast(msg, 'error', { durationMs: 5600 });
       }
     };
-    reader.readAsText(file);
+    reader.readAsText(file, 'UTF-8');
     e.target.value = '';
   };
 
@@ -1725,124 +1883,66 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
-        const text = String(ev.target?.result || '');
-        const lines = text
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean);
-        if (lines.length < 2) {
-          showToast('Arquivo CSV vazio ou sem linhas de dados.', 'warning');
+        const result = parseSetaCsvText(
+          String(ev.target?.result || ''),
+          brands,
+          stores,
+          claims.length,
+          formatNowTimestampBR()
+        );
+
+        if (result.importedClaims.length === 0) {
+          const detail = result.skippedLines[0] || 'Verifique o cabeçalho e as colunas.';
+          showToast(`Nenhuma tratativa válida importada. ${detail}`, 'warning', {
+            durationMs: 6000,
+          });
           return;
         }
-        const sep = lines[0].includes(';') ? ';' : ',';
-        const nextBrands = [...brands];
-        const nextStores = [...stores];
-        const importedClaims: Claim[] = [];
 
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i]
-            .split(sep)
-            .map((c) => c.replace(/^"|"$/g, '').trim());
-          if (cols.length < 3) continue;
+        const prevStores = stores;
+        const prevBrands = brands;
+        const prevClaims = claims;
 
-          const setaCode = (cols[0] || '').toUpperCase();
-          const brandName = cols[1] || 'Marca Importada SETA';
-          const product = cols[2] || 'Calçado Importado SETA';
-          const shoeSize = cols[3] || '';
-          const pairsCount = Math.max(1, parseInt(cols[4], 10) || 1);
-          const rawVal = String(cols[5] || '0')
-            .replace(/\./g, '')
-            .replace(',', '.')
-            .replace(/[^\d.-]/g, '');
-          const totalValue = Math.max(0.01, parseFloat(rawVal) || 0.01);
-          const reason = cols[6] || 'Descolamento de solado';
-          const originNfe = cols[7] || '';
-          const storeName = cols[8] || nextStores[0] || 'Matriz';
-
-          if (!nextStores.includes(storeName)) nextStores.push(storeName);
-
-          let brandObj = nextBrands.find(
-            (b) => b.name.toLowerCase() === brandName.toLowerCase()
-          );
-          if (!brandObj) {
-            brandObj = {
-              id: `brand-${Date.now()}-${i}`,
-              name: brandName,
-              setaCode: '',
-              cnpj: '',
-              segment: 'Calçados Femininos',
-              slaDays: 15,
-              channelType: 'WhatsApp',
-              whatsapp: '',
-              email: '',
-              website: '',
-            };
-            nextBrands.push(brandObj);
-          }
-
-          const protocol = `IND-${new Date().getFullYear()}-${String(
-            claims.length + importedClaims.length + 1
-          ).padStart(4, '0')}`;
-
-          importedClaims.push({
-            id: `clm-${Date.now()}-${i}`,
-            protocol,
-            originType: 'Estoque / Loja',
-            storeName,
-            requester: 'Importação CSV SETA',
-            customerName: '',
-            customerPhone: '',
-            saleDate: '',
-            brandId: brandObj.id,
-            setaCode,
-            product,
-            shoeSize,
-            pairsCount,
-            unitValue: Number((totalValue / pairsCount).toFixed(2)),
-            value: totalValue,
-            originNfe,
-            date: new Date().toISOString().split('T')[0],
-            status: 'Em Análise',
-            physicalStatus: 'Aguardando coleta na loja',
-            trackingCode: '',
-            reason,
-            paymentMethod: 'Aguardando definição',
-            paymentRef: '',
-            nfdNumber: '',
-            nfdFile: null,
-            notes: 'Tratativa importada automaticamente via CSV do sistema SETA.',
-            photos: [],
-            timeline: [
-              {
-                at: formatNowTimestampBR(),
-                text: 'Tratativa importada via planilha CSV (SETA).',
-              },
-            ],
-          });
-        }
-
-        setStores(nextStores);
-        setBrands(nextBrands);
-        setClaims((prev) => [...importedClaims, ...prev]);
+        setStores(result.nextStores);
+        setBrands(result.nextBrands);
+        setClaims((prev) => [...result.importedClaims, ...prev]);
 
         if (workspaceTarget) {
           void syncLocalWorkspaceToCloud(
             workspaceTarget,
-            nextBrands,
-            importedClaims,
+            result.nextBrands,
+            result.importedClaims,
             [],
             userProfile.displayName
           )
-            .then(() => persistWorkspaceStores(nextStores))
-            .catch((err) => syncErrorToast('Sincronizar importação CSV', err));
+            .then(() => persistWorkspaceStores(result.nextStores))
+            .then(() => {
+              const warningNote =
+                result.skippedLines.length > 0
+                  ? ` (${result.skippedLines.length} aviso(s), ex: ${result.skippedLines[0]})`
+                  : '';
+              showToast(
+                `${result.importedClaims.length} tratativa(s) importada(s) da planilha SETA.${warningNote}`,
+                result.skippedLines.length > 0 ? 'warning' : 'success',
+                result.skippedLines.length > 0 ? { durationMs: 6000 } : undefined
+              );
+            })
+            .catch((err) => {
+              setStores(prevStores);
+              setBrands(prevBrands);
+              setClaims(prevClaims);
+              syncErrorToast('Sincronizar importação CSV', err);
+            });
+        } else {
+          showToast(
+            `${result.importedClaims.length} tratativa(s) importada(s) da planilha SETA.`,
+            result.skippedLines.length > 0 ? 'warning' : 'success'
+          );
         }
-
-        showToast(
-          `${importedClaims.length} tratativa(s) importada(s) da planilha SETA.`,
-          'success'
-        );
-      } catch {
-        showToast('Erro ao processar planilha CSV.', 'error');
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Erro ao processar planilha CSV.';
+        showToast(msg, 'error', { durationMs: 5600 });
       }
     };
     reader.readAsText(file, 'UTF-8');
@@ -1853,6 +1953,7 @@ export default function App() {
     const prevClaims = [...claims];
     const prevBrands = [...brands];
     const prevUsages = [...creditUsages];
+    const prevStores = [...stores];
 
     setBrands([]);
     setClaims([]);
@@ -1862,16 +1963,53 @@ export default function App() {
 
     if (workspaceTarget) {
       const target = workspaceTarget;
-      void Promise.all([
-        ...prevUsages.map((u) => deleteCreditUsageFromCloud(target, u.id)),
-        ...prevClaims.map((c) => deleteClaimFromCloud(target, c.id)),
-        ...prevBrands.map((b) => deleteBrandFromCloud(target, b.id)),
-      ])
-        .then(() => persistWorkspaceStores(['Matriz']))
-        .catch((err) => syncErrorToast('Zerar dados na nuvem', err));
-    }
+      void (async () => {
+        const usageResults = await Promise.allSettled(
+          prevUsages.map((u) => deleteCreditUsageFromCloud(target, u.id))
+        );
+        const claimResults = await Promise.allSettled(
+          prevClaims.map((c) => deleteClaimFromCloud(target, c.id))
+        );
+        const brandResults = await Promise.allSettled(
+          prevBrands.map((b) => deleteBrandFromCloud(target, b.id))
+        );
 
-    showToast('Todos os dados deste espaço foram zerados.', 'info');
+        const failedUsages = prevUsages.filter(
+          (_, idx) => usageResults[idx].status === 'rejected'
+        );
+        const failedClaims = prevClaims.filter(
+          (_, idx) => claimResults[idx].status === 'rejected'
+        );
+        const failedBrands = prevBrands.filter(
+          (_, idx) => brandResults[idx].status === 'rejected'
+        );
+
+        const totalFailed =
+          failedUsages.length + failedClaims.length + failedBrands.length;
+
+        if (totalFailed > 0) {
+          setCreditUsages(failedUsages);
+          setClaims(failedClaims);
+          setBrands(failedBrands);
+          setStores(prevStores);
+          showToast(
+            `Não foi possível apagar ${totalFailed} registro(s) na nuvem. Os itens restantes foram mantidos na tela.`,
+            'error',
+            { durationMs: 6000 }
+          );
+          return;
+        }
+
+        try {
+          persistWorkspaceStores(['Matriz']);
+        } catch {
+          // Store reset fallback
+        }
+        showToast('Todos os dados deste espaço foram zerados.', 'info');
+      })();
+    } else {
+      showToast('Todos os dados deste espaço foram zerados.', 'info');
+    }
   };
 
   const handleToggleTheme = () => {
@@ -1889,14 +2027,41 @@ export default function App() {
     displayName: string;
     storeName: string;
     roleTitle: string;
+    photoUrl?: string;
   }) => {
+    const prevProfile = userProfile;
+    const prevTeamMembers = teamMembers;
     setUserProfile((prev) => ({ ...prev, ...patch }));
+    if (teamInfo?.id && firebaseUser?.uid) {
+      setTeamMembers((prev) =>
+        prev.map((m) =>
+          m.uid === firebaseUser.uid
+            ? {
+                ...m,
+                displayName: patch.displayName,
+                ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl } : {}),
+              }
+            : m
+        )
+      );
+    }
     if (firebaseUser?.uid) {
       try {
         await updateUserProfileInCloud(firebaseUser.uid, patch);
+        if (teamInfo?.id) {
+          void updateTeamMemberProfileInCloud(teamInfo.id, firebaseUser.uid, {
+            displayName: patch.displayName,
+            ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl } : {}),
+          }).catch(() => {
+            // Best-effort team card sync
+          });
+        }
         showToast('Perfil da conta atualizado!', 'success');
       } catch (err) {
+        setUserProfile(prevProfile);
+        setTeamMembers(prevTeamMembers);
         syncErrorToast('Salvar perfil', err);
+        throw err;
       }
     }
   };
@@ -2253,83 +2418,90 @@ export default function App() {
         )}
 
         {activeTab === 'approved' && (
-          <ApprovedTab
-            brands={brands}
-            claims={claims}
-            creditUsages={creditUsages}
-            activeClaimId={detailClaimId}
-            onNotify={showToast}
-            onGoToApprovedReport={() => {
-              setReportStatusFilter('Aprovada');
-              setActiveTab('report');
-            }}
-            onOpenCreditUsageModal={(preselectedBrandId) => {
-              if (brands.length === 0) {
-                showToast(
-                  'Cadastre uma marca antes de registrar abatimentos de crédito.',
-                  'warning'
-                );
-                return;
-              }
-              setCreditUsageModalState({
-                isOpen: true,
-                preselectedBrandId: preselectedBrandId || null,
-                editingUsage: null,
-              });
-            }}
-            onEditCreditUsage={(usage) => {
-              setCreditUsageModalState({
-                isOpen: true,
-                preselectedBrandId: usage.brandId,
-                editingUsage: usage,
-              });
-            }}
-            onDeleteCreditUsage={handleDeleteCreditUsage}
-            canManageDeletes={canDeleteClaimsDirectly}
-            onOpenDetailModal={(id) => setDetailClaimId(id)}
-            onSendWhatsApp={handleSendWhatsApp}
-            onPrintBoxLabel={handlePrintBoxLabel}
-          />
+          <Suspense fallback={<LazyTabFallback />}>
+            <ApprovedTab
+              brands={brands}
+              claims={claims}
+              creditUsages={creditUsages}
+              activeClaimId={detailClaimId}
+              onNotify={showToast}
+              onGoToApprovedReport={() => {
+                setReportStatusFilter('Aprovada');
+                setActiveTab('report');
+              }}
+              onOpenCreditUsageModal={(preselectedBrandId) => {
+                if (brands.length === 0) {
+                  showToast(
+                    'Cadastre uma marca antes de registrar abatimentos de crédito.',
+                    'warning'
+                  );
+                  return;
+                }
+                setCreditUsageModalState({
+                  isOpen: true,
+                  preselectedBrandId: preselectedBrandId || null,
+                  editingUsage: null,
+                });
+              }}
+              onEditCreditUsage={(usage) => {
+                setCreditUsageModalState({
+                  isOpen: true,
+                  preselectedBrandId: usage.brandId,
+                  editingUsage: usage,
+                });
+              }}
+              onDeleteCreditUsage={handleDeleteCreditUsage}
+              canManageDeletes={canDeleteClaimsDirectly}
+              onOpenDetailModal={(id) => setDetailClaimId(id)}
+              onSendWhatsApp={handleSendWhatsApp}
+              onPrintBoxLabel={handlePrintBoxLabel}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'brands' && (
-          <BrandsTab
-            brands={brands}
-            claims={claims}
-            creditUsages={creditUsages}
-            onFilterDashboardByBrand={(brandId) => {
-              setBrandFilter(brandId);
-              setActiveTab('dashboard');
-            }}
-            onOpenBrandModal={() => {
-              setEditingBrandId(null);
-              setIsBrandModalOpen(true);
-            }}
-            onImportBrands={handleImportBrands}
-            onEditBrand={(brandId) => {
-              setEditingBrandId(brandId);
-              setIsBrandModalOpen(true);
-            }}
-            onDeleteBrand={handleDeleteBrand}
-            canManageDeletes={canDeleteClaimsDirectly}
-            onOpenBatchChargeModal={(brandId) => setBatchChargeBrandId(brandId)}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<LazyTabFallback />}>
+            <BrandsTab
+              brands={brands}
+              claims={claims}
+              creditUsages={creditUsages}
+              onFilterDashboardByBrand={(brandId) => {
+                setBrandFilter(brandId);
+                setActiveTab('dashboard');
+              }}
+              onOpenBrandModal={() => {
+                setEditingBrandId(null);
+                setIsBrandModalOpen(true);
+              }}
+              onImportBrands={handleImportBrands}
+              onEditBrand={(brandId) => {
+                setEditingBrandId(brandId);
+                setIsBrandModalOpen(true);
+              }}
+              onDeleteBrand={handleDeleteBrand}
+              canManageDeletes={canDeleteClaimsDirectly}
+              onOpenBatchChargeModal={(brandId) => setBatchChargeBrandId(brandId)}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'report' && (
-          <ReportTab
-            brands={brands}
-            claims={claims}
-            stores={stores}
-            reportStatusFilter={reportStatusFilter}
-            onReportStatusFilterChange={setReportStatusFilter}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<LazyTabFallback />}>
+            <ReportTab
+              brands={brands}
+              claims={claims}
+              stores={stores}
+              reportStatusFilter={reportStatusFilter}
+              onReportStatusFilterChange={setReportStatusFilter}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
       </main>
 
       {/* Modals */}
+      <Suspense fallback={null}>
       <ClaimFormModal
         isOpen={isClaimModalOpen}
         editingClaim={editingClaim}
@@ -2500,6 +2672,7 @@ export default function App() {
         onSwitchToPersonal={handleSwitchToPersonal}
         onSignOut={handleSignOutUser}
       />
+      </Suspense>
 
       {/* Scroll to Top */}
       <button

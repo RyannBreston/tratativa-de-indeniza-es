@@ -14,6 +14,7 @@ import {
   type Brand,
 } from '../../types/indemnity';
 import { maskCnpj } from '../../utils/storage';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 const SLA_PRESETS = [7, 10, 15, 20, 30, 45];
 
@@ -63,6 +64,7 @@ export const BrandFormModal: React.FC<BrandFormModalProps> = ({
   onNotify,
 }) => {
   const [name, setName] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   const [setaCode, setSetaCode] = useState('');
   const [cnpj, setCnpj] = useState('');
   const [segment, setSegment] = useState<string>(BRAND_SEGMENTS[0]);
@@ -241,7 +243,14 @@ export const BrandFormModal: React.FC<BrandFormModalProps> = ({
       }}
       className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-md overflow-y-auto"
     >
-      <div className="liquid-glass-modal modal-panel-animate w-full max-w-xl p-6 sm:p-7 my-auto space-y-5">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editingBrand ? 'Editar marca de calçados' : 'Cadastrar marca de calçados'}
+        tabIndex={-1}
+        className="liquid-glass-modal modal-panel-animate w-full max-w-xl p-6 sm:p-7 my-auto space-y-5 outline-none"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-slate-300/40 dark:border-white/10">
           <div>
             <h3 className="text-lg font-bold">

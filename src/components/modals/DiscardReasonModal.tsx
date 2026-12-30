@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface DiscardReasonModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export const DiscardReasonModal: React.FC<DiscardReasonModalProps> = ({
 }) => {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -44,7 +46,14 @@ export const DiscardReasonModal: React.FC<DiscardReasonModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="liquid-glass w-full max-w-md p-6 space-y-4 view-animate">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Motivo do Descarte'}
+        tabIndex={-1}
+        className="liquid-glass w-full max-w-md p-6 space-y-4 view-animate outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-slate-500/15 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">

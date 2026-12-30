@@ -1,5 +1,5 @@
-import React from 'react';
-import { Sun, Moon, Plus, Users, Bell, Keyboard } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Sun, Moon, Plus, Bell, Keyboard, ChevronDown } from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BrandLogo } from './BrandLogo';
@@ -54,14 +54,31 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'report', label: 'Relatório' },
   ];
 
-  const firstName = (userProfile.displayName || userProfile.email || 'Conta')
-    .trim()
-    .split(/\s+/)[0];
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [userProfile.photoUrl]);
+
+  const fullName = (userProfile.displayName || userProfile.email || 'Conta').trim();
+  const firstName = fullName.split(/\s+/)[0];
   const initials = (userProfile.displayName || userProfile.email || 'U')
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
+  const hasValidAvatar = Boolean(userProfile.photoUrl && !avatarFailed);
+  const subtitleLabel = activeTeamName
+    ? activeTeamName
+    : userProfile.roleTitle || userProfile.storeName || 'Conta pessoal';
+  const profileTooltip = [
+    fullName,
+    userProfile.roleTitle || '',
+    activeTeamName ? `Equipe: ${activeTeamName}` : userProfile.storeName || '',
+    userProfile.email || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 no-print">
@@ -168,31 +185,60 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenAccountModal}
-            title={
+            title={profileTooltip}
+            aria-label={`Abrir perfil de ${fullName}`}
+            className={`group apple-btn-secondary pl-1.5 pr-2 sm:pr-2.5 py-1 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all hover:border-sky-400/50 dark:hover:border-sky-400/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
               activeTeamName
-                ? `Equipe: ${activeTeamName} · ${userProfile.displayName}`
-                : `Conta: ${userProfile.displayName} (${userProfile.email})`
-            }
-            className="apple-btn-secondary pl-1.5 pr-2.5 py-1.5 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
+                ? 'border-indigo-400/35 dark:border-indigo-400/25'
+                : 'border-slate-300/45 dark:border-white/15'
+            }`}
           >
-            {userProfile.photoUrl ? (
-              <img
-                src={userProfile.photoUrl}
-                alt={userProfile.displayName}
-                referrerPolicy="no-referrer"
-                className="w-6 h-6 rounded-lg object-cover shrink-0"
+            <span className="relative shrink-0">
+              {hasValidAvatar ? (
+                <img
+                  src={userProfile.photoUrl}
+                  alt={fullName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className={`w-7 h-7 rounded-[10px] object-cover ring-2 transition-transform group-hover:scale-[1.03] ${
+                    activeTeamName
+                      ? 'ring-indigo-500/40 dark:ring-indigo-400/40'
+                      : 'ring-sky-500/30 dark:ring-white/20'
+                  }`}
+                />
+              ) : (
+                <span
+                  className={`w-7 h-7 rounded-[10px] text-white text-[10px] font-bold flex items-center justify-center ring-2 transition-transform group-hover:scale-[1.03] ${
+                    activeTeamName
+                      ? 'bg-gradient-to-br from-indigo-500 to-violet-600 ring-indigo-400/35'
+                      : 'bg-gradient-to-br from-sky-500 to-indigo-600 ring-sky-400/30'
+                  }`}
+                >
+                  {initials}
+                </span>
+              )}
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
+                  activeTeamName ? 'bg-indigo-500' : 'bg-emerald-500'
+                }`}
               />
-            ) : (
-              <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                {initials}
-              </span>
-            )}
-            <span className="hidden md:inline max-w-[96px] truncate">
-              {activeTeamName ? activeTeamName : firstName}
             </span>
-            {activeTeamName && (
-              <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            )}
+            <span className="hidden md:flex flex-col items-start leading-tight max-w-[116px] text-left">
+              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate max-w-full">
+                {firstName}
+              </span>
+              <span
+                className={`hidden xl:block text-[10px] font-medium truncate max-w-full ${
+                  activeTeamName
+                    ? 'text-indigo-600 dark:text-indigo-300'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {subtitleLabel}
+              </span>
+            </span>
+            <ChevronDown className="hidden sm:block w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors shrink-0" />
           </button>
         </div>
       </div>

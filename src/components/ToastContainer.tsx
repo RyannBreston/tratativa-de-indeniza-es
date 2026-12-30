@@ -22,18 +22,33 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
       {toasts.map((t) => (
         <div
           key={t.id}
-          role="status"
-          className={`pointer-events-auto liquid-glass-modal px-4 py-3 text-xs sm:text-sm font-medium border ${colorMap[t.type]} flex items-center justify-between gap-3 modal-panel-animate`}
+          role={t.type === 'error' ? 'alert' : 'status'}
+          className={`pointer-events-auto liquid-glass-modal px-4 py-3 text-xs sm:text-sm font-medium border ${colorMap[t.type]} flex items-center justify-between gap-2.5 modal-panel-animate`}
         >
-          <span>{t.message}</span>
-          <button
-            type="button"
-            onClick={() => onDismiss(t.id)}
-            aria-label="Fechar notificação"
-            className="p-1 rounded-lg opacity-65 hover:opacity-100 transition-opacity shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <span className="min-w-0 flex-1 leading-snug">{t.message}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = t.action?.onClick;
+                  onDismiss(t.id);
+                  fn?.();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-900/10 hover:bg-slate-900/20 dark:bg-white/15 dark:hover:bg-white/25 font-bold text-[11px] whitespace-nowrap transition-colors"
+              >
+                {t.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onDismiss(t.id)}
+              aria-label="Fechar notificação"
+              className="p-1 rounded-lg opacity-65 hover:opacity-100 transition-opacity shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       ))}
     </div>

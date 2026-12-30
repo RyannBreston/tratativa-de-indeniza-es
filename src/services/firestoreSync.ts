@@ -448,9 +448,29 @@ export async function loadOrCreateUserProfile(
   };
 }
 
+function sanitizeAvatarUrl(raw?: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 500) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 export async function updateUserProfileInCloud(
   uid: string,
-  patch: Partial<Pick<UserProfileData, 'displayName' | 'storeName' | 'roleTitle' | 'theme' | 'stores' | 'activeTeamId'>>
+  patch: Partial<
+    Pick<
+      UserProfileData,
+      'displayName' | 'storeName' | 'roleTitle' | 'photoUrl' | 'theme' | 'stores' | 'activeTeamId'
+    >
+  >
 ): Promise<void> {
   const safeUid = sanitizeId(uid, 'user');
   const path = `users/${safeUid}`;
@@ -465,6 +485,9 @@ export async function updateUserProfileInCloud(
   }
   if (patch.roleTitle !== undefined) {
     updateFields.roleTitle = clampNonEmptyStr(patch.roleTitle, 50, 'Operador de Indenizações');
+  }
+  if (patch.photoUrl !== undefined) {
+    updateFields.photoUrl = sanitizeAvatarUrl(patch.photoUrl);
   }
   if (patch.theme !== undefined) {
     updateFields.theme = patch.theme === 'dark' ? 'dark' : 'light';
@@ -481,6 +504,25 @@ export async function updateUserProfileInCloud(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function updateTeamMemberProfileInCloud(
+  teamId: string,
+  uid: string,
+  patch: { displayName?: string; photoUrl?: string }
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeUid = sanitizeId(uid, 'user');
+  const updateFields: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.displayName !== undefined) {
+    updateFields.displayName = clampNonEmptyStr(patch.displayName, 80, 'Usuário');
+  }
+  if (patch.photoUrl !== undefined) {
+    updateFields.photoUrl = sanitizeAvatarUrl(patch.photoUrl);
+  }
+  await updateDoc(doc(db, 'teams', safeTeamId, 'members', safeUid), updateFields);
 }
 
 export async function updateTeamStoresInCloud(teamId: string, stores: string[]): Promise<void> {
@@ -1091,29 +1133,53 @@ export async function clearClaimDeletionRequestInCloud(
   }
 }
 
+export interface DeleteClaimResult {
+  deletedAttachments: number;
+  failedAttachments: number;
+}
+
 export async function deleteClaimFromCloud(
   target: WorkspaceTarget,
   claimId: string
-): Promise<void> {
+): Promise<DeleteClaimResult> {
   const [rootCol, rootId] = workspaceRootSegments(target);
   const safeId = sanitizeId(claimId, 'claim');
   const filter = workspaceFilterConstraint(target);
   const path = `${rootCol}/${rootId}/claims/${safeId}`;
 
+  let deletedAttachments = 0;
+  let failedAttachments = 0;
+
   try {
-    const attSnap = await getDocs(
-      query(
-        collection(db, rootCol, rootId, 'attachments'),
-        filter,
-        where('claimId', '==', safeId),
-        limit(60)
-      )
-    );
-    for (const attDoc of attSnap.docs) {
-      await deleteDoc(doc(db, rootCol, rootId, 'attachments', attDoc.id));
+    // Delete attachments in parallel chunks to avoid leaving orphans or blocking sequentially
+    for (let pass = 0; pass < 5; pass++) {
+      const attSnap = await getDocs(
+        query(
+          collection(db, rootCol, rootId, 'attachments'),
+          filter,
+          where('claimId', '==', safeId),
+          limit(100)
+        )
+      );
+      if (attSnap.empty) break;
+
+      const results = await Promise.allSettled(
+        attSnap.docs.map((attDoc) =>
+          deleteDoc(doc(db, rootCol, rootId, 'attachments', attDoc.id))
+        )
+      );
+      let passFailed = 0;
+      for (const r of results) {
+        if (r.status === 'fulfilled') deletedAttachments += 1;
+        else {
+          failedAttachments += 1;
+          passFailed += 1;
+        }
+      }
+      if (attSnap.size < 100 || passFailed === attSnap.size) break;
     }
   } catch {
-    // Continue removing parent claim even if attachment cleanup had none
+    failedAttachments += 1;
   }
 
   try {
@@ -1121,6 +1187,8 @@ export async function deleteClaimFromCloud(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+
+  return { deletedAttachments, failedAttachments };
 }
 
 export async function saveCreditUsageToCloud(
