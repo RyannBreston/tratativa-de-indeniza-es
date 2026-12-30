@@ -505,6 +505,10 @@
           "type": "string",
           "maxLength": 24
         },
+        "allowedStores": {
+          "type": "array",
+          "description": "Optional list of stores a non-admin member is allowed to edit. Empty or omitted means all stores."
+        },
         "joinedAt": {
           "type": "string",
           "format": "date-time"

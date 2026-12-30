@@ -56,6 +56,7 @@ interface ClaimFormModalProps {
   brands: Brand[];
   claims: Claim[];
   stores: string[];
+  editableStores?: string[];
   duplicateDraft?: Partial<Claim> | null;
   newlyCreatedBrandId: string | null;
   onClose: () => void;
@@ -71,6 +72,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   brands,
   claims,
   stores,
+  editableStores,
   duplicateDraft = null,
   newlyCreatedBrandId,
   onClose,
@@ -79,9 +81,13 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   onSubmit,
   onNotify,
 }) => {
+  const selectableStores = useMemo(
+    () => (editableStores && editableStores.length > 0 ? editableStores : stores),
+    [editableStores, stores]
+  );
   const [originType, setOriginType] = useState<ClaimOriginType>('Estoque / Loja');
   const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
-  const [storeName, setStoreName] = useState(stores[0] || 'Matriz');
+  const [storeName, setStoreName] = useState(selectableStores[0] || 'Matriz');
   const [requester, setRequester] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -162,7 +168,11 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       const dupPairs = duplicateDraft.pairsCount || 1;
       const dupUnit = duplicateDraft.unitValue || 0;
       setOriginType(duplicateDraft.originType || 'Estoque / Loja');
-      setStoreName(duplicateDraft.storeName || stores[0] || 'Matriz');
+      const dupStore =
+        duplicateDraft.storeName && selectableStores.includes(duplicateDraft.storeName)
+          ? duplicateDraft.storeName
+          : selectableStores[0] || 'Matriz';
+      setStoreName(dupStore);
       setRequester(duplicateDraft.requester || '');
       setCustomerName('');
       setCustomerPhone('');
@@ -191,7 +201,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setPhotos([]);
     } else {
       setOriginType('Estoque / Loja');
-      setStoreName(stores[0] || 'Matriz');
+      setStoreName(selectableStores[0] || 'Matriz');
       setRequester('');
       setCustomerName('');
       setCustomerPhone('');
@@ -217,7 +227,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setNotes('');
       setPhotos([]);
     }
-  }, [isOpen, editingClaim, duplicateDraft, brands, stores]);
+  }, [isOpen, editingClaim, duplicateDraft, brands, selectableStores]);
 
   useEffect(() => {
     if (isOpen && newlyCreatedBrandId && brands.some((b) => b.id === newlyCreatedBrandId)) {
@@ -525,20 +535,22 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-semibold">Loja / Filial *</label>
-                  <button
-                    type="button"
-                    onClick={onOpenStoresModal}
-                    className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline"
-                  >
-                    + Lojas
-                  </button>
+                  {(!editableStores || editableStores.length === 0 || editableStores.length === stores.length) && (
+                    <button
+                      type="button"
+                      onClick={onOpenStoresModal}
+                      className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                    >
+                      + Lojas
+                    </button>
+                  )}
                 </div>
                 <select
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
                   className="glass-input w-full px-3.5 py-2.5 text-sm"
                 >
-                  {stores.map((st) => (
+                  {selectableStores.map((st) => (
                     <option key={st} value={st}>
                       {st}
                     </option>

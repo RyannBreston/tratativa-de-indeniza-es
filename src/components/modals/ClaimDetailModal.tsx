@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Camera,
   ImagePlus,
+  Lock,
   Trash2,
 } from 'lucide-react';
 import {
@@ -48,6 +49,7 @@ interface ClaimDetailModalProps {
   onDuplicate: (claimId: string) => void;
   onDelete: (claimId: string) => void;
   canDeleteDirectly: boolean;
+  canEditStore?: boolean;
   currentUserUid?: string;
   onRequestDelete: (claimId: string, reason: string) => void;
   onClearDeleteRequest: (claimId: string, isAdminReject: boolean) => void;
@@ -78,6 +80,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   onDuplicate,
   onDelete,
   canDeleteDirectly,
+  canEditStore = true,
   currentUserUid = '',
   onRequestDelete,
   onClearDeleteRequest,
@@ -258,6 +261,16 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {!canEditStore && (
+          <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-center gap-2">
+            <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span>
+              <strong>Modo visualização:</strong> sua conta pode consultar tratativas de{' '}
+              <strong>{claim.storeName || 'Matriz'}</strong>, mas editar apenas registros das suas lojas liberadas.
+            </span>
+          </div>
+        )}
 
         {claim.deleteRequested && (
           <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-400/40 text-xs text-rose-900 dark:text-rose-100 space-y-2.5">
@@ -456,6 +469,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
             </label>
             <select
               id="detailQuickPhysicalStatusSelect"
+              disabled={!canEditStore}
               value={claim.physicalStatus || 'Aguardando coleta na loja'}
               onChange={(e) => {
                 const next = e.target.value;
@@ -463,7 +477,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                   onQuickPhysicalStatusChange(claim.id, next);
                 }
               }}
-              className="glass-input px-2.5 py-1.5 text-xs font-semibold"
+              className="glass-input px-2.5 py-1.5 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {PHYSICAL_STATUSES.map((ps) => (
                 <option key={ps} value={ps}>
@@ -496,9 +510,10 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               </div>
             </div>
             <select
+              disabled={!canEditStore}
               value={claim.paymentMethod || 'Aguardando definição'}
               onChange={(e) => onQuickPaymentChange(claim.id, e.target.value)}
-              className="glass-input px-3 py-1.5 text-xs font-semibold"
+              className="glass-input px-3 py-1.5 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {PAYMENT_METHODS.map((pm) => (
                 <option key={pm} value={pm}>
@@ -539,15 +554,17 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                   Abrir NFD ({claim.nfdFile.name})
                 </a>
               )}
-              <label className="apple-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer">
-                <span>{claim.nfdFile ? 'Substituir NFD' : '+ Anexar NFD'}</span>
-                <input
-                  type="file"
-                  accept=".pdf,.xml,image/*"
-                  className="hidden"
-                  onChange={handleAuditNfdUpload}
-                />
-              </label>
+              {canEditStore && (
+                <label className="apple-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer">
+                  <span>{claim.nfdFile ? 'Substituir NFD' : '+ Anexar NFD'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.xml,image/*"
+                    className="hidden"
+                    onChange={handleAuditNfdUpload}
+                  />
+                </label>
+              )}
             </div>
           </div>
         </div>
@@ -572,7 +589,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                 Clique na foto para ampliar · Fotos sincronizadas na nuvem
               </span>
             </div>
-            {onAddPhotos && (
+            {canEditStore && onAddPhotos && (
               <div className="flex items-center gap-2">
                 <label className="apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                   <Camera className="w-3.5 h-3.5" />
@@ -662,7 +679,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     fallbackClassName="w-full h-full"
                     fallbackLabel="Foto indisponível"
                   />
-                  {onRemovePhoto && (
+                  {canEditStore && onRemovePhoto && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -697,22 +714,24 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               {timeline.length} registro(s)
             </span>
           </div>
-          <form onSubmit={handleAddNote} className="flex items-center gap-2">
-            <input
-              type="text"
-              value={timelineNote}
-              onChange={(e) => setTimelineNote(e.target.value)}
-              placeholder="Escreva um comentário livre ou atualização de cobrança..."
-              maxLength={200}
-              className="glass-input flex-1 px-3 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              className="apple-btn-primary px-3.5 py-2 text-xs font-semibold shrink-0"
-            >
-              Comentar
-            </button>
-          </form>
+          {canEditStore && (
+            <form onSubmit={handleAddNote} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={timelineNote}
+                onChange={(e) => setTimelineNote(e.target.value)}
+                placeholder="Escreva um comentário livre ou atualização de cobrança..."
+                maxLength={200}
+                className="glass-input flex-1 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="apple-btn-primary px-3.5 py-2 text-xs font-semibold shrink-0"
+              >
+                Comentar
+              </button>
+            </form>
+          )}
           <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
             {timeline.length === 0 ? (
               <p className="text-[11px] text-slate-400 italic">
@@ -735,7 +754,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         </div>
 
         {/* Inline Delete Request Form for Non-Admin Members */}
-        {!canDeleteDirectly && isDeleteRequestFormOpen && !claim.deleteRequested && (
+        {canEditStore && !canDeleteDirectly && isDeleteRequestFormOpen && !claim.deleteRequested && (
           <div className="p-3.5 rounded-2xl bg-rose-500/8 border border-rose-400/30 space-y-2.5">
             <div className="space-y-1">
               <label
@@ -787,16 +806,18 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-300/40 dark:border-white/10">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(claim.id);
-              }}
-              className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold"
-            >
-              Editar Dados
-            </button>
+            {canEditStore && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEdit(claim.id);
+                }}
+                className="apple-btn-secondary px-3.5 py-2 text-xs font-semibold"
+              >
+                Editar Dados
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -816,7 +837,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               >
                 Excluir
               </button>
-            ) : claim.deleteRequested ? (
+            ) : !canEditStore ? null : claim.deleteRequested ? (
               <span className="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-400/30 inline-flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5" />
                 <span>Aguardando ADM</span>
@@ -843,6 +864,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               </label>
               <select
                 id="detailQuickStatusSelect"
+                disabled={!canEditStore}
                 value={claim.status}
                 onChange={(e) => {
                   const next = e.target.value as ClaimStatus;
@@ -850,7 +872,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     onQuickStatusChange(claim.id, next);
                   }
                 }}
-                className="glass-input px-2.5 py-1.5 text-xs font-semibold"
+                className="glass-input px-2.5 py-1.5 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {CLAIM_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -860,14 +882,16 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               </select>
             </div>
             {claim.status !== 'Aprovada' && claim.status !== 'Paga / Creditada' ? (
-              <button
-                type="button"
-                onClick={() => onQuickStatusChange(claim.id, 'Aprovada')}
-                className="apple-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Aprovar Indenização</span>
-              </button>
+              canEditStore && (
+                <button
+                  type="button"
+                  onClick={() => onQuickStatusChange(claim.id, 'Aprovada')}
+                  className="apple-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Aprovar Indenização</span>
+                </button>
+              )
             ) : (
               <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/10">
                 <CheckCircle2 className="w-3.5 h-3.5" />

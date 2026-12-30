@@ -135,6 +135,7 @@ interface UserAccountModalProps {
   onJoinTeam: (inviteCode: string) => Promise<void>;
   onRegenerateInviteCode: () => Promise<void>;
   onUpdateMemberRole?: (memberUid: string, role: 'admin' | 'member') => Promise<void>;
+  onUpdateMemberStores?: (memberUid: string, allowedStores: string[]) => Promise<void>;
   onRemoveTeamMember: (memberUid: string) => Promise<void>;
   onLeaveTeamWithCode?: (authCode: string) => Promise<void>;
   onSwitchToPersonal: () => Promise<void>;
@@ -158,6 +159,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   onJoinTeam,
   onRegenerateInviteCode,
   onUpdateMemberRole,
+  onUpdateMemberStores,
   onRemoveTeamMember,
   onLeaveTeamWithCode,
   onSwitchToPersonal,
@@ -196,6 +198,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   const [copiedLeaveCode, setCopiedLeaveCode] = useState(false);
   const [showLeaveForm, setShowLeaveForm] = useState(false);
   const [leaveCodeInput, setLeaveCodeInput] = useState('');
+  const [expandedStoresMemberUid, setExpandedStoresMemberUid] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1082,7 +1085,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                   <h4 className="text-xs font-bold text-slate-500">
                     Membros com Acesso ({teamMembers.length})
                   </h4>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                     {teamMembers.map((m) => {
                       const memberRoleLabel =
                         m.role === 'owner'
@@ -1090,118 +1093,244 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                           : m.role === 'admin'
                           ? 'Administrador'
                           : 'Colaborador';
+                      const memberStores = Array.isArray(m.allowedStores)
+                        ? m.allowedStores.filter(Boolean)
+                        : [];
+                      const isRestricted = m.role === 'member' && memberStores.length > 0;
+                      const storeBadgeLabel =
+                        m.role !== 'member'
+                          ? ''
+                          : isRestricted
+                          ? `Edita: ${memberStores.join(', ')}`
+                          : 'Edita: todas as lojas';
                       const canToggleRole =
                         isTeamOwner &&
                         Boolean(onUpdateMemberRole) &&
                         m.uid !== userProfile.uid &&
                         m.role !== 'owner';
+                      const canConfigureStores =
+                        canManageTeamPasswords &&
+                        Boolean(onUpdateMemberStores) &&
+                        m.role === 'member' &&
+                        m.uid !== userProfile.uid;
+                      const isStoresExpanded = expandedStoresMemberUid === m.uid;
+                      const availableStores =
+                        teamInfo?.stores && teamInfo.stores.length > 0
+                          ? teamInfo.stores
+                          : stores;
                       const nextRole: 'admin' | 'member' =
                         m.role === 'admin' ? 'member' : 'admin';
 
                       return (
                         <div
                           key={m.uid}
-                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10"
+                          className="px-3 py-2 rounded-xl bg-white/55 dark:bg-white/5 border border-slate-300/35 dark:border-white/10 space-y-2"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <ProfileAvatar
-                              src={m.uid === userProfile.uid ? userProfile.photoUrl : m.photoUrl}
-                              name={m.displayName}
-                              fallbackText={m.email}
-                              sizeClass="w-8 h-8 rounded-xl"
-                              textClass="text-[11px]"
-                              ringClass="ring-1 ring-slate-300/60 dark:ring-white/15"
-                              gradientClass={
-                                m.role === 'owner'
-                                  ? 'bg-gradient-to-br from-amber-500 to-orange-600'
-                                  : m.role === 'admin'
-                                  ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
-                                  : 'bg-gradient-to-br from-sky-500 to-cyan-600'
-                              }
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                {m.displayName}
-                                {m.uid === userProfile.uid ? ' (Você)' : ''}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {m.email} · {memberRoleLabel}
-                              </p>
+                          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <ProfileAvatar
+                                src={m.uid === userProfile.uid ? userProfile.photoUrl : m.photoUrl}
+                                name={m.displayName}
+                                fallbackText={m.email}
+                                sizeClass="w-8 h-8 rounded-xl"
+                                textClass="text-[11px]"
+                                ringClass="ring-1 ring-slate-300/60 dark:ring-white/15"
+                                gradientClass={
+                                  m.role === 'owner'
+                                    ? 'bg-gradient-to-br from-amber-500 to-orange-600'
+                                    : m.role === 'admin'
+                                    ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                                    : 'bg-gradient-to-br from-sky-500 to-cyan-600'
+                                }
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                  {m.displayName}
+                                  {m.uid === userProfile.uid ? ' (Você)' : ''}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {m.email} · {memberRoleLabel}
+                                </p>
+                                {storeBadgeLabel && (
+                                  <p
+                                    className={`text-[10px] font-medium truncate mt-0.5 ${
+                                      isRestricted
+                                        ? 'text-sky-700 dark:text-sky-300'
+                                        : 'text-slate-400 dark:text-slate-500'
+                                    }`}
+                                  >
+                                    {storeBadgeLabel}
+                                  </p>
+                                )}
+                              </div>
                             </div>
+                            {canManageTeamPasswords && m.uid !== userProfile.uid && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                {canConfigureStores && (
+                                  <button
+                                    type="button"
+                                    disabled={teamBusy}
+                                    onClick={() =>
+                                      setExpandedStoresMemberUid((prev) =>
+                                        prev === m.uid ? null : m.uid
+                                      )
+                                    }
+                                    title={`Configurar lojas permitidas para edição de ${m.displayName}`}
+                                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                                      isStoresExpanded || isRestricted
+                                        ? 'text-sky-700 dark:text-sky-300 bg-sky-500/15 hover:bg-sky-500/22 border border-sky-400/35'
+                                        : 'text-slate-600 dark:text-slate-300 bg-slate-500/8 hover:bg-slate-500/15 border border-slate-300/40 dark:border-white/15'
+                                    }`}
+                                  >
+                                    <Store className="w-3 h-3" />
+                                    <span>Lojas</span>
+                                  </button>
+                                )}
+                                {canToggleRole && onUpdateMemberRole && (
+                                  <button
+                                    type="button"
+                                    disabled={teamBusy}
+                                    onClick={async () => {
+                                      setTeamBusy(true);
+                                      setTeamError(null);
+                                      try {
+                                        await onUpdateMemberRole(m.uid, nextRole);
+                                      } catch (err) {
+                                        setTeamError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Não foi possível alterar a permissão deste membro.'
+                                        );
+                                      } finally {
+                                        setTeamBusy(false);
+                                      }
+                                    }}
+                                    title={
+                                      m.role === 'admin'
+                                        ? `Remover permissão de administrador de ${m.displayName}`
+                                        : `Promover ${m.displayName} a administrador da equipe`
+                                    }
+                                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                                      m.role === 'admin'
+                                        ? 'text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/30'
+                                        : 'text-indigo-700 dark:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-400/30'
+                                    }`}
+                                  >
+                                    {m.role === 'admin' ? (
+                                      <>
+                                        <ShieldOff className="w-3 h-3" />
+                                        <span>Remover ADM</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ShieldPlus className="w-3 h-3" />
+                                        <span>Dar ADM</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={teamBusy || resettingMemberUid === m.uid}
+                                  onClick={() => void handleSendPasswordReset(m.email, m.uid)}
+                                  title={`Enviar link de troca de senha para ${m.email}`}
+                                  aria-label={`Enviar link de troca de senha para ${m.displayName}`}
+                                  className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/12 transition-colors disabled:opacity-50"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                </button>
+                                {isTeamOwner && (
+                                  <button
+                                    type="button"
+                                    disabled={teamBusy}
+                                    onClick={async () => {
+                                      setTeamBusy(true);
+                                      try {
+                                        await onRemoveTeamMember(m.uid);
+                                      } finally {
+                                        setTeamBusy(false);
+                                      }
+                                    }}
+                                    title="Remover acesso deste colaborador"
+                                    className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          {canManageTeamPasswords && m.uid !== userProfile.uid && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              {canToggleRole && onUpdateMemberRole && (
+
+                          {canConfigureStores && isStoresExpanded && onUpdateMemberStores && (
+                            <div className="pt-2 border-t border-slate-300/30 dark:border-white/10 space-y-1.5">
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                                O membro vê todas as tratativas, mas só pode criar/editar nas lojas marcadas abaixo (nenhuma marcada = todas liberadas).
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   disabled={teamBusy}
                                   onClick={async () => {
+                                    if (memberStores.length === 0) return;
                                     setTeamBusy(true);
                                     setTeamError(null);
                                     try {
-                                      await onUpdateMemberRole(m.uid, nextRole);
+                                      await onUpdateMemberStores(m.uid, []);
                                     } catch (err) {
                                       setTeamError(
                                         err instanceof Error
                                           ? err.message
-                                          : 'Não foi possível alterar a permissão deste membro.'
+                                          : 'Não foi possível atualizar as lojas.'
                                       );
                                     } finally {
                                       setTeamBusy(false);
                                     }
                                   }}
-                                  title={
-                                    m.role === 'admin'
-                                      ? `Remover permissão de administrador de ${m.displayName}`
-                                      : `Promover ${m.displayName} a administrador da equipe`
-                                  }
-                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
-                                    m.role === 'admin'
-                                      ? 'text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/30'
-                                      : 'text-indigo-700 dark:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-400/30'
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition border disabled:opacity-50 ${
+                                    memberStores.length === 0
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-400/40'
+                                      : 'bg-white/60 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-300/40 dark:border-white/15 hover:border-emerald-400/40'
                                   }`}
                                 >
-                                  {m.role === 'admin' ? (
-                                    <>
-                                      <ShieldOff className="w-3 h-3" />
-                                      <span>Remover ADM</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <ShieldPlus className="w-3 h-3" />
-                                      <span>Dar ADM</span>
-                                    </>
-                                  )}
+                                  Todas as lojas
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={teamBusy || resettingMemberUid === m.uid}
-                                onClick={() => void handleSendPasswordReset(m.email, m.uid)}
-                                title={`Enviar link de troca de senha para ${m.email}`}
-                                aria-label={`Enviar link de troca de senha para ${m.displayName}`}
-                                className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/12 transition-colors disabled:opacity-50"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
-                              {isTeamOwner && (
-                                <button
-                                  type="button"
-                                  disabled={teamBusy}
-                                  onClick={async () => {
-                                    setTeamBusy(true);
-                                    try {
-                                      await onRemoveTeamMember(m.uid);
-                                    } finally {
-                                      setTeamBusy(false);
-                                    }
-                                  }}
-                                  title="Remover acesso deste colaborador"
-                                  className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                {availableStores.map((st) => {
+                                  const selected = memberStores.includes(st);
+                                  return (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      disabled={teamBusy}
+                                      onClick={async () => {
+                                        const next = selected
+                                          ? memberStores.filter((item) => item !== st)
+                                          : [...memberStores, st];
+                                        setTeamBusy(true);
+                                        setTeamError(null);
+                                        try {
+                                          await onUpdateMemberStores(m.uid, next);
+                                        } catch (err) {
+                                          setTeamError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Não foi possível atualizar as lojas.'
+                                          );
+                                        } finally {
+                                          setTeamBusy(false);
+                                        }
+                                      }}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1 transition border disabled:opacity-50 ${
+                                        selected
+                                          ? 'bg-sky-500/18 text-sky-800 dark:text-sky-200 border-sky-400/45'
+                                          : 'bg-white/60 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-300/40 dark:border-white/15 hover:border-sky-400/40'
+                                      }`}
+                                    >
+                                      {selected && <Check className="w-2.5 h-2.5" />}
+                                      <span>{st}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
                         </div>

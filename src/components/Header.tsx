@@ -1,8 +1,27 @@
-import React, { useEffect, useState } from 'react';
-import { Sun, Moon, Plus, Bell, Keyboard, ChevronDown } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Sun,
+  Moon,
+  Plus,
+  Bell,
+  Keyboard,
+  ChevronDown,
+  Trash2,
+  ArrowRight,
+  ExternalLink,
+} from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BrandLogo } from './BrandLogo';
+
+export interface PendingDeleteRequestItem {
+  id: string;
+  protocol: string;
+  brandName: string;
+  storeName: string;
+  requestedByName: string;
+  reason?: string;
+}
 
 interface HeaderProps {
   activeTab: TabId;
@@ -13,7 +32,9 @@ interface HeaderProps {
   userProfile: UserProfileData;
   activeTeamName?: string | null;
   pendingDeleteRequestsCount?: number;
+  pendingDeleteRequests?: PendingDeleteRequestItem[];
   onOpenPendingDeleteRequests?: () => void;
+  onOpenDeleteRequestClaim?: (claimId: string) => void;
   onToggleTheme: () => void;
   onOpenAccountModal: () => void;
   onOpenBrandModal: () => void;
@@ -30,7 +51,9 @@ export const Header: React.FC<HeaderProps> = ({
   userProfile,
   activeTeamName,
   pendingDeleteRequestsCount = 0,
+  pendingDeleteRequests = [],
   onOpenPendingDeleteRequests,
+  onOpenDeleteRequestClaim,
   onToggleTheme,
   onOpenAccountModal,
   onOpenBrandModal,
@@ -45,10 +68,36 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [isBellOpen, setIsBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [userProfile.photoUrl]);
+
+  useEffect(() => {
+    if (!isBellOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
+        setIsBellOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsBellOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isBellOpen]);
+
+  useEffect(() => {
+    if (pendingDeleteRequestsCount === 0) {
+      setIsBellOpen(false);
+    }
+  }, [pendingDeleteRequestsCount]);
 
   const fullName = (userProfile.displayName || userProfile.email || 'Conta').trim();
   const firstName = fullName.split(/\s+/)[0];
@@ -69,6 +118,11 @@ export const Header: React.FC<HeaderProps> = ({
   ]
     .filter(Boolean)
     .join(' · ');
+
+  const effectiveDeleteCount =
+    pendingDeleteRequests.length > 0
+      ? pendingDeleteRequests.length
+      : pendingDeleteRequestsCount;
 
   return (
     <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 no-print">
@@ -119,17 +173,106 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Primary Action & Compact Utilities */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {pendingDeleteRequestsCount > 0 && onOpenPendingDeleteRequests && (
-            <button
-              type="button"
-              onClick={onOpenPendingDeleteRequests}
-              title={`${pendingDeleteRequestsCount} solicitação(ões) de exclusão pendente(s)`}
-              aria-label={`${pendingDeleteRequestsCount} solicitações de exclusão pendentes`}
-              className="px-2.5 py-2 rounded-[11px] bg-rose-500/12 hover:bg-rose-500/20 border border-rose-400/35 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="tabular-nums">{pendingDeleteRequestsCount}</span>
-            </button>
+          {effectiveDeleteCount > 0 && onOpenPendingDeleteRequests && (
+            <div ref={bellRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={isBellOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  if (pendingDeleteRequests.length > 0) {
+                    setIsBellOpen((v) => !v);
+                  } else {
+                    onOpenPendingDeleteRequests();
+                  }
+                }}
+                title={`${effectiveDeleteCount} solicitação(ões) de exclusão pendente(s)`}
+                aria-label={`${effectiveDeleteCount} solicitações de exclusão pendentes`}
+                className={`px-2.5 py-2 rounded-[11px] border text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+                  isBellOpen
+                    ? 'bg-rose-500/22 border-rose-400/55 text-rose-800 dark:text-rose-100 shadow-sm'
+                    : 'bg-rose-500/12 hover:bg-rose-500/20 border-rose-400/35 text-rose-700 dark:text-rose-200'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+                <span className="tabular-nums">{effectiveDeleteCount}</span>
+              </button>
+
+              {isBellOpen && pendingDeleteRequests.length > 0 && (
+                <div
+                  role="dialog"
+                  aria-label="Solicitações de exclusão pendentes"
+                  className="liquid-glass-popover absolute right-0 top-[calc(100%+10px)] z-50 w-[min(92vw,340px)] p-3.5 space-y-2.5 modal-panel-animate"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-300/35 dark:border-white/10">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-7 h-7 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          Exclusões pendentes
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {pendingDeleteRequests.length} aguardando autorização
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                    {pendingDeleteRequests.slice(0, 6).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setIsBellOpen(false);
+                          if (onOpenDeleteRequestClaim) {
+                            onOpenDeleteRequestClaim(item.id);
+                          } else {
+                            onOpenPendingDeleteRequests();
+                          }
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl bg-white/55 dark:bg-white/5 hover:bg-white/85 dark:hover:bg-white/10 border border-white/60 dark:border-white/10 transition flex items-start justify-between gap-2 group"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <span className="font-mono font-bold text-rose-700 dark:text-rose-300">
+                              {item.protocol}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {item.brandName}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                            {item.storeName} · Por {item.requestedByName}
+                          </p>
+                          {item.reason && (
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-1 italic">
+                              &ldquo;{item.reason}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-300 shrink-0 mt-0.5 transition-colors" />
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBellOpen(false);
+                      onOpenPendingDeleteRequests();
+                    }}
+                    className="w-full apple-btn-secondary py-2 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
+                  >
+                    <span>Filtrar todas no painel</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
           )}
           <PWAInstallButton compact />
 

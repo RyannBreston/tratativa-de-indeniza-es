@@ -117,6 +117,7 @@ export interface TeamMember {
   email: string;
   photoUrl?: string;
   role: 'owner' | 'admin' | 'member';
+  allowedStores?: string[];
 }
 
 export interface TeamInfo {

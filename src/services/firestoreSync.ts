@@ -686,6 +686,9 @@ export function subscribeTeamWorkspace(
     (snap) => {
       const members: TeamMember[] = snap.docs.map((d) => {
         const raw = d.data();
+        const allowedStores = Array.isArray(raw.allowedStores)
+          ? raw.allowedStores.map((s) => String(s).trim()).filter(Boolean)
+          : undefined;
         return {
           uid: String(raw.uid || d.id),
           teamId: String(raw.teamId || safeTeamId),
@@ -693,6 +696,7 @@ export function subscribeTeamWorkspace(
           email: String(raw.email || ''),
           photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
           role: raw.role === 'owner' ? 'owner' : raw.role === 'admin' ? 'admin' : 'member',
+          ...(allowedStores && allowedStores.length > 0 ? { allowedStores } : {}),
         };
       });
       callbacks.onMembers(members);
@@ -1479,6 +1483,9 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
       },
       members: membersSnap.docs.map((m) => {
         const raw = m.data();
+        const allowedStores = Array.isArray(raw.allowedStores)
+          ? raw.allowedStores.map((s) => String(s).trim()).filter(Boolean)
+          : undefined;
         return {
           uid: String(raw.uid || m.id),
           teamId: String(raw.teamId || safeTeamId),
@@ -1486,6 +1493,7 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
           email: String(raw.email || ''),
           photoUrl: typeof raw.photoUrl === 'string' ? raw.photoUrl : undefined,
           role: raw.role === 'owner' ? 'owner' : raw.role === 'admin' ? 'admin' : 'member',
+          ...(allowedStores && allowedStores.length > 0 ? { allowedStores } : {}),
         };
       }),
     };
@@ -1542,6 +1550,31 @@ export async function updateTeamMemberRole(
   try {
     await updateDoc(doc(db, 'teams', safeTeamId, 'members', safeMemberUid), {
       role,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTeamMemberStoresInCloud(
+  teamId: string,
+  memberUid: string,
+  allowedStores: string[]
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeMemberUid = sanitizeId(memberUid, 'user');
+  const cleaned = Array.from(
+    new Set(
+      allowedStores
+        .map((s) => s.trim().slice(0, 80))
+        .filter(Boolean)
+    )
+  ).slice(0, 30);
+  const path = `teams/${safeTeamId}/members/${safeMemberUid}`;
+  try {
+    await updateDoc(doc(db, 'teams', safeTeamId, 'members', safeMemberUid), {
+      allowedStores: cleaned,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

@@ -1,0 +1,207 @@
+import React, { useMemo } from 'react';
+import { Store } from 'lucide-react';
+import type { Brand, Claim } from '../types/indemnity';
+import { formatCurrency, getBrandById, getClaimSlaInfo } from '../utils/storage';
+
+interface StoreComparisonCardProps {
+  brands: Brand[];
+  claims: Claim[];
+  stores: string[];
+}
+
+interface StoreSummaryRow {
+  storeName: string;
+  count: number;
+  pairs: number;
+  pendingCount: number;
+  recoveredCount: number;
+  lossCount: number;
+  overdueCount: number;
+  totalValue: number;
+  recoveredValue: number;
+  recoveryRate: number;
+}
+
+export const StoreComparisonCard: React.FC<StoreComparisonCardProps> = ({
+  brands,
+  claims,
+  stores,
+}) => {
+  const { rows, maxValue } = useMemo(() => {
+    const map = new Map<string, StoreSummaryRow>();
+
+    // Include configured stores so teams can spot quiet branches too
+    for (const s of stores) {
+      const clean = (s || '').trim();
+      if (!clean || map.has(clean)) continue;
+      map.set(clean, {
+        storeName: clean,
+        count: 0,
+        pairs: 0,
+        pendingCount: 0,
+        recoveredCount: 0,
+        lossCount: 0,
+        overdueCount: 0,
+        totalValue: 0,
+        recoveredValue: 0,
+        recoveryRate: 0,
+      });
+    }
+
+    for (const c of claims) {
+      const key = (c.storeName || 'Matriz').trim() || 'Matriz';
+      let row = map.get(key);
+      if (!row) {
+        row = {
+          storeName: key,
+          count: 0,
+          pairs: 0,
+          pendingCount: 0,
+          recoveredCount: 0,
+          lossCount: 0,
+          overdueCount: 0,
+          totalValue: 0,
+          recoveredValue: 0,
+          recoveryRate: 0,
+        };
+        map.set(key, row);
+      }
+
+      const val = Number(c.value) || 0;
+      const pairs = Number(c.pairsCount) || 1;
+      row.count += 1;
+      row.pairs += pairs;
+      row.totalValue += val;
+
+      if (c.status === 'Aprovada' || c.status === 'Paga / Creditada') {
+        row.recoveredCount += 1;
+        row.recoveredValue += val;
+      } else if (c.status === 'Recusada' || c.status === 'Descarte') {
+        row.lossCount += 1;
+      } else {
+        row.pendingCount += 1;
+        const brand = getBrandById(brands, c.brandId);
+        const sla = getClaimSlaInfo(c, brand);
+        if (sla.isOverdue) {
+          row.overdueCount += 1;
+        }
+      }
+    }
+
+    const list = Array.from(map.values())
+      .filter((r) => r.count > 0 || stores.length <= 6)
+      .map((r) => ({
+        ...r,
+        recoveryRate:
+          r.totalValue > 0 ? Math.round((r.recoveredValue / r.totalValue) * 100) : 0,
+      }))
+      .sort((a, b) => b.totalValue - a.totalValue || b.count - a.count);
+
+    const max = Math.max(...list.map((r) => r.totalValue), 1);
+    return { rows: list, maxValue: max };
+  }, [brands, claims, stores]);
+
+  return (
+    <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/4 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-4 print-break-inside">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
+            <Store className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold">Comparativo de Desempenho entre Lojas</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Volume aberto, pendências, SLA vencido, valor recuperado e taxa de recuperação por unidade (filtro atual)
+            </p>
+          </div>
+        </div>
+
+        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+          {rows.length} loja(s)
+        </span>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+          Nenhuma tratativa no filtro atual para comparar entre lojas.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-300/40 dark:border-white/10 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <th className="py-2 pr-3">Loja / Unidade</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Proc. / Pares</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Pendentes</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Aprov./Pagas</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Recus./Desc.</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">SLA Vencido</th>
+                <th className="py-2 px-2 text-right whitespace-nowrap">Recuperado</th>
+                <th className="py-2 pl-2 text-right whitespace-nowrap">Taxa Recup.</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-300/25 dark:divide-white/5">
+              {rows.map((row) => {
+                const barWidth =
+                  row.totalValue > 0
+                    ? Math.max(4, Math.round((row.totalValue / maxValue) * 100))
+                    : 0;
+                return (
+                  <tr
+                    key={row.storeName}
+                    className="hover:bg-white/45 dark:hover:bg-white/5 transition-colors"
+                  >
+                    <td className="py-2.5 pr-3 min-w-[180px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900 dark:text-white truncate">
+                          {row.storeName}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                          {formatCurrency(row.totalValue)}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-900/8 dark:bg-white/10 overflow-hidden mt-1">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-500 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
+                      <span className="font-bold">{row.count}</span>
+                      <span className="text-slate-500"> · {row.pairs}p</span>
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums text-amber-700 dark:text-amber-300 font-semibold">
+                      {row.pendingCount}
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300 font-semibold">
+                      {row.recoveredCount}
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums text-rose-600 dark:text-rose-400 font-semibold">
+                      {row.lossCount}
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums font-semibold">
+                      {row.overdueCount > 0 ? (
+                        <span className="text-rose-600 dark:text-rose-400">
+                          {row.overdueCount}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">0</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                      {formatCurrency(row.recoveredValue)}
+                    </td>
+                    <td className="py-2.5 pl-2 text-right tabular-nums font-bold">
+                      {row.count > 0 ? `${row.recoveryRate}%` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

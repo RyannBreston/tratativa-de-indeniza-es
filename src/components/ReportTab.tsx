@@ -16,6 +16,7 @@ import { StatusBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
 import { TeamProductivityCard } from './TeamProductivityCard';
 import { BrandPerformanceCard } from './BrandPerformanceCard';
+import { StoreComparisonCard } from './StoreComparisonCard';
 import { DefectBreakdownCard } from './DefectBreakdownCard';
 
 interface ReportTabProps {
@@ -470,6 +471,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
         {/* Brand Performance Summary */}
         <BrandPerformanceCard brands={brands} claims={filteredList} />
+
+        {/* Store Performance Comparison */}
+        <StoreComparisonCard brands={brands} claims={filteredList} stores={stores} />
 
         {/* Defect Incidence Ranking */}
         <DefectBreakdownCard claims={filteredList} />

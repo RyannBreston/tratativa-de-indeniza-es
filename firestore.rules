@@ -88,6 +88,29 @@ service cloud.firestore {
         listVal[0].size() <= 80;
     }
 
+    function isValidAllowedStoresList(listVal) {
+      return listVal is list &&
+        listVal.size() <= 30 &&
+        (
+          listVal.size() == 0 ||
+          (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 80)
+        );
+    }
+
+    function canEditTeamStore(teamId, storeName) {
+      return isTeamOwner(teamId) ||
+        isTeamAdmin(teamId) ||
+        isAdmin() ||
+        (
+          isTeamMember(teamId) &&
+          (
+            !('allowedStores' in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores.size() == 0 ||
+            storeName in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores
+          )
+        );
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll([
           'uid', 'displayName', 'email', 'storeName', 'theme', 'stores', 'createdAt', 'updatedAt'
@@ -322,7 +345,7 @@ service cloud.firestore {
 
     function isValidTeamMember(data) {
       return data.keys().hasAll(['uid', 'teamId', 'displayName', 'email', 'role', 'joinedAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'email', 'photoUrl', 'role', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'teamId', 'displayName', 'email', 'photoUrl', 'role', 'inviteCode', 'allowedStores', 'joinedAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidId(data.teamId) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
@@ -330,6 +353,7 @@ service cloud.firestore {
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
         data.role is string && (data.role == 'owner' || data.role == 'admin' || data.role == 'member') &&
         (!('inviteCode' in data) || isValidInviteCode(data.inviteCode)) &&
+        (!('allowedStores' in data) || isValidAllowedStoresList(data.allowedStores)) &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -726,6 +750,7 @@ service cloud.firestore {
             (
               incoming().role == 'member' &&
               ('inviteCode' in incoming()) &&
+              !('allowedStores' in incoming()) &&
               exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)) &&
               get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId &&
               get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.active == true
@@ -752,6 +777,12 @@ service cloud.firestore {
               existing().role != 'owner' &&
               (incoming().role == 'admin' || incoming().role == 'member') &&
               incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            ) ||
+            (
+              (isTeamOwner(teamId) || isTeamAdmin(teamId)) &&
+              existing().role != 'owner' &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['allowedStores', 'updatedAt'])
             )
           );
 
@@ -810,6 +841,7 @@ service cloud.firestore {
           isVerified() &&
           (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           isValidClaim(incoming(), true) &&
+          canEditTeamStore(teamId, incoming().storeName) &&
           incoming().id == claimId &&
           incoming().teamId == teamId &&
           incoming().ownerId == request.auth.uid &&
@@ -820,6 +852,8 @@ service cloud.firestore {
         allow update: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
           (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
+          canEditTeamStore(teamId, existing().get('storeName', 'Matriz')) &&
+          canEditTeamStore(teamId, incoming().get('storeName', 'Matriz')) &&
           (
             isValidQuickClaimPatch(incoming(), existing()) ||
             (

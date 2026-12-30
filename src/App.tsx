@@ -69,13 +69,14 @@ import {
   clearClaimDeletionRequestInCloud,
   updateTeamMemberProfileInCloud,
   updateTeamMemberRole,
+  updateTeamMemberStoresInCloud,
   updateTeamStoresInCloud,
   updateUserProfileInCloud,
   type AttachmentSyncResult,
 } from './services/firestoreSync';
 import { ToastContainer } from './components/ToastContainer';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { Header } from './components/Header';
+import { Header, type PendingDeleteRequestItem } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { LoginScreen } from './components/LoginScreen';
 import { DashboardTab } from './components/DashboardTab';
@@ -754,10 +755,55 @@ export default function App() {
     );
   }, [teamInfo, teamMembers, firebaseUser]);
 
-  const pendingDeleteRequestsCount = useMemo(
-    () => claims.filter((c) => c.deleteRequested === true).length,
-    [claims]
+  const currentMemberAllowedStores = useMemo<string[] | null>(() => {
+    if (!teamInfo || canDeleteClaimsDirectly || !firebaseUser) return null;
+    const selfMember = teamMembers.find((m) => m.uid === firebaseUser.uid);
+    const list = Array.isArray(selfMember?.allowedStores)
+      ? selfMember.allowedStores.map((s) => s.trim()).filter(Boolean)
+      : [];
+    return list.length > 0 ? list : null;
+  }, [teamInfo, canDeleteClaimsDirectly, firebaseUser, teamMembers]);
+
+  const editableStores = useMemo<string[] | undefined>(() => {
+    if (!currentMemberAllowedStores) return undefined;
+    const allowedSet = new Set(currentMemberAllowedStores);
+    const matching = stores.filter((s) => allowedSet.has(s));
+    return matching.length > 0 ? matching : currentMemberAllowedStores;
+  }, [currentMemberAllowedStores, stores]);
+
+  const canEditStoreName = useCallback(
+    (storeName?: string) => {
+      if (!currentMemberAllowedStores) return true;
+      const target = (storeName || 'Matriz').trim() || 'Matriz';
+      return currentMemberAllowedStores.includes(target);
+    },
+    [currentMemberAllowedStores]
   );
+
+  const canEditClaim = useCallback(
+    (claim: Claim) => canEditStoreName(claim.storeName),
+    [canEditStoreName]
+  );
+
+  const pendingDeleteRequestItems = useMemo<PendingDeleteRequestItem[]>(
+    () =>
+      claims
+        .filter((c) => c.deleteRequested === true)
+        .map((c) => {
+          const brand = getBrandById(brands, c.brandId);
+          return {
+            id: c.id,
+            protocol: c.protocol,
+            brandName: brand.name,
+            storeName: c.storeName || 'Matriz',
+            requestedByName: c.deleteRequestedByName || 'Membro da equipe',
+            reason: c.deleteRequestReason || undefined,
+          };
+        }),
+    [claims, brands]
+  );
+
+  const pendingDeleteRequestsCount = pendingDeleteRequestItems.length;
 
   const batchChargeBrand = useMemo(
     () => brands.find((b) => b.id === batchChargeBrandId) || null,
@@ -934,10 +980,28 @@ export default function App() {
     setNewlyCreatedBrandId(null);
   };
 
+  const warnReadOnlyStore = (storeName?: string) => {
+    showToast(
+      `Modo visualização: sua conta não tem permissão para editar tratativas da loja "${storeName || 'Matriz'}".`,
+      'warning'
+    );
+  };
+
   const handleClaimFormSubmit = (
     payload: ClaimFormPayload,
     editingId: string | null
   ) => {
+    if (editingId) {
+      const existingClaim = claims.find((c) => c.id === editingId);
+      if (existingClaim && !canEditClaim(existingClaim)) {
+        warnReadOnlyStore(existingClaim.storeName);
+        return;
+      }
+    }
+    if (!canEditStoreName(payload.storeName)) {
+      warnReadOnlyStore(payload.storeName);
+      return;
+    }
     const normSeta = (payload.setaCode || '').trim().toUpperCase();
     const normNfd = (payload.nfdNumber || '').trim().toUpperCase();
     const normNfe = (payload.originNfe || '').trim().toUpperCase();
@@ -968,6 +1032,10 @@ export default function App() {
   const appendTimelineEntry = (claimId: string, text: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const cleanText = text.trim();
     if (!cleanText) return;
     const actorName = (userProfile.displayName || firebaseUser?.email || 'Operador').trim();
@@ -993,9 +1061,20 @@ export default function App() {
     discardReason?: string
   ) => {
     const idSet = new Set(claimIds);
-    const toUpdate = claims.filter(
+    const matching = claims.filter(
       (c) => idSet.has(c.id) && c.status !== targetStatus
     );
+    const toUpdate = matching.filter((c) => canEditClaim(c));
+    if (matching.length > 0 && toUpdate.length === 0) {
+      warnReadOnlyStore(matching[0].storeName);
+      return;
+    }
+    if (matching.length > toUpdate.length) {
+      showToast(
+        `${matching.length - toUpdate.length} tratativa(s) de outras lojas foram mantidas sem alteração.`,
+        'info'
+      );
+    }
     if (toUpdate.length === 0) {
       showToast(
         `As tratativas selecionadas já estão em "${targetStatus}".`,
@@ -1100,6 +1179,10 @@ export default function App() {
   const handleQuickStatusChange = (claimId: string, newStatus: ClaimStatus) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || target.status === newStatus) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     if (newStatus === 'Descarte') {
       setPendingDiscardAction({ claimIds: [claimId], source: 'quick' });
       return;
@@ -1110,6 +1193,10 @@ export default function App() {
   const handleKanbanDrop = (claimId: string, targetStatus: ClaimStatus) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || target.status === targetStatus) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     if (targetStatus === 'Descarte') {
       setPendingDiscardAction({ claimIds: [claimId], source: 'kanban' });
       return;
@@ -1122,9 +1209,14 @@ export default function App() {
     targetStatus: ClaimStatus
   ) => {
     const idSet = new Set(claimIds);
-    const toUpdate = claims.filter(
+    const matching = claims.filter(
       (c) => idSet.has(c.id) && c.status !== targetStatus
     );
+    const toUpdate = matching.filter((c) => canEditClaim(c));
+    if (matching.length > 0 && toUpdate.length === 0) {
+      warnReadOnlyStore(matching[0].storeName);
+      return;
+    }
     if (toUpdate.length === 0) {
       showToast(
         `As tratativas selecionadas já estão em "${targetStatus}".`,
@@ -1178,6 +1270,10 @@ export default function App() {
   const handleQuickPaymentChange = (claimId: string, paymentMethod: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -1202,6 +1298,10 @@ export default function App() {
   const handleQuickPhysicalStatusChange = (claimId: string, physicalStatus: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -1234,6 +1334,10 @@ export default function App() {
   ) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const nextNfdNumber = target.nfdNumber || nfdNumber || '';
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
@@ -1260,6 +1364,10 @@ export default function App() {
   const handleAddPhotosToClaim = (claimId: string, newPhotos: ClaimPhoto[]) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || newPhotos.length === 0) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -1284,6 +1392,10 @@ export default function App() {
   const handleRemovePhotoFromClaim = (claimId: string, photoId: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -1308,6 +1420,10 @@ export default function App() {
   const handleRequestDeleteClaim = (claimId: string, reason: string) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target || !firebaseUser) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const requesterName =
       userProfile.displayName || firebaseUser.email || 'Membro da equipe';
     const requestedAt = formatNowTimestampBR();
@@ -1362,6 +1478,10 @@ export default function App() {
   ) => {
     const target = claims.find((c) => c.id === claimId);
     if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
     const actorName = userProfile.displayName || undefined;
     const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
     timeline.unshift({
@@ -2180,6 +2300,36 @@ export default function App() {
     );
   };
 
+  const handleUpdateTeamMemberStores = async (
+    memberUid: string,
+    allowedStores: string[]
+  ) => {
+    if (!firebaseUser || !teamInfo) return;
+    const targetMember = teamMembers.find((m) => m.uid === memberUid);
+    if (!targetMember || targetMember.role === 'owner') return;
+    const cleaned = Array.from(new Set(allowedStores.map((s) => s.trim()).filter(Boolean)));
+    const prevMembers = teamMembers;
+    setTeamMembers((prev) =>
+      prev.map((m) =>
+        m.uid === memberUid
+          ? { ...m, allowedStores: cleaned.length > 0 ? cleaned : undefined }
+          : m
+      )
+    );
+    try {
+      await updateTeamMemberStoresInCloud(teamInfo.id, memberUid, cleaned);
+      showToast(
+        cleaned.length > 0
+          ? `${targetMember.displayName} agora edita apenas: ${cleaned.join(', ')}.`
+          : `${targetMember.displayName} agora pode editar todas as lojas.`,
+        'success'
+      );
+    } catch (err) {
+      setTeamMembers(prevMembers);
+      throw err;
+    }
+  };
+
   const handleLeaveTeamWithCode = async (authCode: string) => {
     if (!firebaseUser || !teamInfo) return;
     await leaveTeamWithAuthCode(teamInfo.id, firebaseUser.uid, authCode);
@@ -2353,9 +2503,16 @@ export default function App() {
         pendingDeleteRequestsCount={
           canDeleteClaimsDirectly ? pendingDeleteRequestsCount : 0
         }
+        pendingDeleteRequests={
+          canDeleteClaimsDirectly ? pendingDeleteRequestItems : []
+        }
         onOpenPendingDeleteRequests={() => {
           setActiveTab('dashboard');
           setFocusDeleteRequestsNonce((n) => n + 1);
+        }}
+        onOpenDeleteRequestClaim={(id) => {
+          setActiveTab('dashboard');
+          setDetailClaimId(id);
         }}
         onToggleTheme={handleToggleTheme}
         onOpenAccountModal={() => setIsAccountModalOpen(true)}
@@ -2509,6 +2666,7 @@ export default function App() {
         brands={brands}
         claims={claims}
         stores={stores}
+        editableStores={editableStores}
         duplicateDraft={duplicateClaimDraft}
         newlyCreatedBrandId={newlyCreatedBrandId}
         onClose={() => {
@@ -2544,6 +2702,11 @@ export default function App() {
         allClaims={claims}
         onClose={() => setDetailClaimId(null)}
         onEdit={(id) => {
+          const target = claims.find((c) => c.id === id);
+          if (target && !canEditClaim(target)) {
+            warnReadOnlyStore(target.storeName);
+            return;
+          }
           setDuplicateClaimDraft(null);
           setEditingClaimId(id);
           setIsClaimModalOpen(true);
@@ -2551,6 +2714,7 @@ export default function App() {
         onDuplicate={handleDuplicateClaim}
         onDelete={handleDeleteClaim}
         canDeleteDirectly={canDeleteClaimsDirectly}
+        canEditStore={detailClaim ? canEditClaim(detailClaim) : true}
         currentUserUid={firebaseUser?.uid}
         onRequestDelete={handleRequestDeleteClaim}
         onClearDeleteRequest={handleClearDeleteRequest}
@@ -2668,6 +2832,7 @@ export default function App() {
         onJoinTeam={handleJoinTeam}
         onRegenerateInviteCode={handleRegenerateInviteCode}
         onUpdateMemberRole={handleUpdateTeamMemberRole}
+        onUpdateMemberStores={handleUpdateTeamMemberStores}
         onRemoveTeamMember={handleRemoveTeamMember}
         onLeaveTeamWithCode={handleLeaveTeamWithCode}
         onSwitchToPersonal={handleSwitchToPersonal}
