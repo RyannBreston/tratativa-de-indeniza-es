@@ -104,6 +104,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   const [timelineNote, setTimelineNote] = useState('');
   const [isDeleteRequestFormOpen, setIsDeleteRequestFormOpen] = useState(false);
   const [deleteReasonInput, setDeleteReasonInput] = useState('');
+  const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
   const dialogRef = useModalA11y<HTMLDivElement>(Boolean(claim));
 
   if (!claim) return null;
@@ -662,44 +663,88 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
             </p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {photos.map((p, idx) => (
-                <div
-                  key={p.id}
-                  onClick={() =>
-                    onOpenLightbox(p.dataUrl, `${claim.protocol} — Foto ${idx + 1}`)
-                  }
-                  className="group relative rounded-2xl overflow-hidden aspect-video border border-white/60 shadow cursor-zoom-in"
-                >
-                  <SafeImage
-                    src={p.dataUrl}
-                    alt={`Evidência ${idx + 1}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    fallbackClassName="w-full h-full"
-                    fallbackLabel="Foto indisponível"
-                  />
-                  {canEditStore && onRemovePhoto && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemovePhoto(claim.id, p.id);
-                      }}
-                      title="Remover foto"
-                      aria-label="Remover foto"
-                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow hover:bg-rose-700"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition flex items-end p-2 pointer-events-none">
-                    <span className="text-[11px] text-white font-medium">
-                      Ampliar evidência
-                    </span>
+              {photos.map((p, idx) => {
+                const isConfirmingDelete = confirmDeletePhotoId === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => {
+                      if (isConfirmingDelete) return;
+                      onOpenLightbox(p.dataUrl, `${claim.protocol} — Foto ${idx + 1}`);
+                    }}
+                    className={`group relative rounded-2xl overflow-hidden aspect-video border border-white/60 shadow ${
+                      isConfirmingDelete ? 'cursor-default' : 'cursor-zoom-in'
+                    }`}
+                  >
+                    <SafeImage
+                      src={p.dataUrl}
+                      alt={`Evidência ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
+                      className={`w-full h-full object-cover transition duration-300 ${
+                        isConfirmingDelete ? 'scale-105 blur-[2px] brightness-50' : 'group-hover:scale-105'
+                      }`}
+                      fallbackClassName="w-full h-full"
+                      fallbackLabel="Foto indisponível"
+                    />
+                    {canEditStore && onRemovePhoto && !isConfirmingDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeletePhotoId(p.id);
+                        }}
+                        title="Remover foto"
+                        aria-label="Remover foto"
+                        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 text-white flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition shadow hover:bg-rose-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {isConfirmingDelete && canEditStore && onRemovePhoto ? (
+                      <div
+                        role="alertdialog"
+                        aria-label="Confirmar exclusão da imagem"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 p-2.5 text-center"
+                      >
+                        <p className="text-[11px] font-bold text-white leading-tight">
+                          Excluir esta imagem?
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeletePhotoId(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-semibold transition"
+                          >
+                            Não
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeletePhotoId(null);
+                              onRemovePhoto(claim.id, p.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition shadow-sm"
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition flex items-end p-2 pointer-events-none">
+                        <span className="text-[11px] text-white font-medium">
+                          Ampliar evidência
+                        </span>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

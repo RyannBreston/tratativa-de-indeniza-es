@@ -116,12 +116,14 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   const [notes, setNotes] = useState('');
   const [discardReason, setDiscardReason] = useState('');
   const [photos, setPhotos] = useState<ClaimPhoto[]>([]);
+  const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const initSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       initSessionRef.current = null;
+      setConfirmDeletePhotoId(null);
       return;
     }
     const sessionKey = editingClaim
@@ -1116,30 +1118,65 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
 
             {photos.length > 0 && (
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mt-3">
-                {photos.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="relative group rounded-2xl overflow-hidden border border-white/60 shadow-sm aspect-square bg-slate-900/10"
-                  >
-                    <SafeImage
-                      src={p.dataUrl}
-                      alt={`Preview ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                      fallbackClassName="w-full h-full"
-                      fallbackLabel="Indisponível"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotos((prev) => prev.filter((item) => item.id !== p.id))
-                      }
-                      title="Remover foto"
-                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 text-white text-xs font-bold flex items-center justify-center shadow hover:bg-rose-700 transition"
+                {photos.map((p, idx) => {
+                  const isConfirmingDelete = confirmDeletePhotoId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className="relative group rounded-2xl overflow-hidden border border-white/60 shadow-sm aspect-square bg-slate-900/10"
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      <SafeImage
+                        src={p.dataUrl}
+                        alt={`Preview ${idx + 1}`}
+                        className={`w-full h-full object-cover transition duration-200 ${
+                          isConfirmingDelete ? 'blur-[2px] brightness-50 scale-105' : ''
+                        }`}
+                        fallbackClassName="w-full h-full"
+                        fallbackLabel="Indisponível"
+                      />
+                      {isConfirmingDelete ? (
+                        <div
+                          role="alertdialog"
+                          aria-label="Confirmar exclusão da imagem"
+                          className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-1.5 p-1.5 text-center"
+                        >
+                          <p className="text-[10px] font-bold text-white leading-tight">
+                            Excluir foto?
+                          </p>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePhotoId(null)}
+                              className="px-2 py-0.5 rounded-md bg-white/20 hover:bg-white/30 text-white text-[10px] font-semibold transition"
+                            >
+                              Não
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeletePhotoId(null);
+                                setPhotos((prev) => prev.filter((item) => item.id !== p.id));
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition"
+                            >
+                              Sim
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePhotoId(p.id)}
+                          title="Remover foto"
+                          aria-label="Remover foto"
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 text-white text-xs font-bold flex items-center justify-center shadow hover:bg-rose-700 transition"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
