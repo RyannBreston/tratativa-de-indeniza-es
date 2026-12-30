@@ -37,20 +37,10 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenClaimModal,
   onOpenShortcutsModal,
 }) => {
-  const navItems: Array<{ id: TabId; label: string; count?: number; countTone?: string }> = [
-    { id: 'dashboard', label: 'Painel Geral' },
-    {
-      id: 'approved',
-      label: 'Aprovadas',
-      count: approvedCount,
-      countTone: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-    },
-    {
-      id: 'brands',
-      label: 'Marcas',
-      count: brandsCount,
-      countTone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-    },
+  const navItems: Array<{ id: TabId; label: string; shortLabel?: string; count?: number }> = [
+    { id: 'dashboard', label: 'Painel', shortLabel: 'Painel' },
+    { id: 'approved', label: 'Aprovadas', count: approvedCount },
+    { id: 'brands', label: 'Marcas', count: brandsCount },
     { id: 'report', label: 'Relatório' },
   ];
 
@@ -81,21 +71,21 @@ export const Header: React.FC<HeaderProps> = ({
     .join(' · ');
 
   return (
-    <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 no-print">
-      <div className="max-w-7xl mx-auto liquid-glass px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
-        {/* Zone 1: Brand Title */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink">
-          <BrandLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow-md" />
-          <span className="text-sm sm:text-lg font-bold tracking-tight truncate sm:whitespace-nowrap">
-            <span className="hidden sm:inline">Tratativa de Indenizações</span>
-            <span className="sm:hidden">Indenizações</span>
+    <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 no-print">
+      <div className="max-w-7xl mx-auto liquid-glass px-3.5 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3 md:gap-6">
+        {/* Zone 1: Brand Mark */}
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <BrandLogo className="w-8 h-8 shrink-0" />
+          <span className="text-sm sm:text-base font-bold tracking-tight whitespace-nowrap text-slate-900 dark:text-white">
+            <span className="hidden xl:inline">Tratativa de Indenizações</span>
+            <span className="xl:hidden">Indenizações</span>
           </span>
         </div>
 
-        {/* Zone 2: Navigation Tabs (Desktop & Tablet; mobile uses MobileBottomNav) */}
+        {/* Zone 2: Single-line Navigation (Desktop & Tablet) */}
         <nav
           aria-label="Navegação Principal"
-          className="hidden md:flex liquid-pill-bar p-1 items-center gap-1 overflow-x-auto max-w-full order-3 lg:order-2 w-full lg:w-auto justify-start"
+          className="hidden md:flex items-center gap-1 lg:gap-1.5 liquid-pill-bar p-1 shrink-0"
         >
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
@@ -104,16 +94,20 @@ export const Header: React.FC<HeaderProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSwitchTab(item.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                className={`px-2.5 lg:px-3.5 py-1.5 rounded-[9px] text-xs lg:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
                   isActive
-                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white font-semibold shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-white/5'
                 }`}
               >
                 <span>{item.label}</span>
                 {typeof item.count === 'number' && (
                   <span
-                    className={`px-1.5 py-0.2 text-[11px] rounded-md font-semibold tabular-nums ${item.countTone}`}
+                    className={`text-[11px] font-semibold tabular-nums ${
+                      isActive
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : 'text-slate-400 dark:text-slate-500'
+                    }`}
                   >
                     {item.count}
                   </span>
@@ -123,17 +117,17 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Actions */}
-        <div className="flex items-center gap-2 order-2 lg:order-3 shrink-0">
+        {/* Zone 3: Primary Action & Compact Utilities */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {pendingDeleteRequestsCount > 0 && onOpenPendingDeleteRequests && (
             <button
               type="button"
               onClick={onOpenPendingDeleteRequests}
               title={`${pendingDeleteRequestsCount} solicitação(ões) de exclusão pendente(s)`}
               aria-label={`${pendingDeleteRequestsCount} solicitações de exclusão pendentes`}
-              className="relative px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+              className="px-2.5 py-2 rounded-[11px] bg-rose-500/12 hover:bg-rose-500/20 border border-rose-400/35 text-rose-700 dark:text-rose-200 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition"
             >
-              <Bell className="w-4 h-4 animate-pulse motion-reduce:animate-none" />
+              <Bell className="w-4 h-4" />
               <span className="tabular-nums">{pendingDeleteRequestsCount}</span>
             </button>
           )}
@@ -145,7 +139,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenShortcutsModal}
               title="Atalhos de Teclado (?)"
               aria-label="Atalhos de teclado"
-              className="hidden lg:inline-flex apple-btn-secondary p-2.5 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+              className="hidden xl:inline-flex apple-btn-secondary p-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
             >
               <Keyboard className="w-4 h-4" />
             </button>
@@ -154,9 +148,9 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onToggleTheme}
-            title="Alternar Tema Claro / Escuro (Atalho: T)"
+            title={theme === 'dark' ? 'Alternar para tema claro (T)' : 'Alternar para tema escuro (T)'}
             aria-label="Alternar tema"
-            className="apple-btn-secondary p-2 sm:p-2.5 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            className="apple-btn-secondary p-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -165,21 +159,21 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenBrandModal}
             title="Cadastrar Marca (Atalho: M)"
-            className="hidden sm:flex apple-btn-secondary px-3 py-2 text-xs sm:text-sm font-semibold items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="hidden lg:flex apple-btn-secondary px-3 py-2 text-xs font-semibold items-center gap-1.5 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span className="hidden xl:inline">Cadastrar Marca</span>
-            <span className="xl:hidden">Marca</span>
+            <Plus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            <span>Marca</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenClaimModal}
             title="Nova Tratativa (Atalho: N)"
-            className="hidden md:flex apple-btn-primary px-3.5 py-2 text-xs sm:text-sm font-semibold items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="hidden md:flex apple-btn-primary px-3.5 py-2 text-xs font-semibold items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>Nova Tratativa</span>
+            <span className="hidden lg:inline">Nova Tratativa</span>
+            <span className="lg:hidden">Nova</span>
           </button>
 
           <button
@@ -187,49 +181,39 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenAccountModal}
             title={profileTooltip}
             aria-label={`Abrir perfil de ${fullName}`}
-            className={`group apple-btn-secondary pl-1.5 pr-2 sm:pr-2.5 py-1 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all hover:border-sky-400/50 dark:hover:border-sky-400/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 ${
-              activeTeamName
-                ? 'border-indigo-400/35 dark:border-indigo-400/25'
-                : 'border-slate-300/45 dark:border-white/15'
+            className={`group apple-btn-secondary pl-1 pr-2 py-1 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all hover:border-sky-400/45 dark:hover:border-sky-400/35 ${
+              activeTeamName ? 'border-indigo-400/35 dark:border-indigo-400/30' : ''
             }`}
           >
-            <span className="relative shrink-0">
-              {hasValidAvatar ? (
-                <img
-                  src={userProfile.photoUrl}
-                  alt={fullName}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarFailed(true)}
-                  className={`w-7 h-7 rounded-[10px] object-cover ring-2 transition-transform group-hover:scale-[1.03] ${
-                    activeTeamName
-                      ? 'ring-indigo-500/40 dark:ring-indigo-400/40'
-                      : 'ring-sky-500/30 dark:ring-white/20'
-                  }`}
-                />
-              ) : (
-                <span
-                  className={`w-7 h-7 rounded-[10px] text-white text-[10px] font-bold flex items-center justify-center ring-2 transition-transform group-hover:scale-[1.03] ${
-                    activeTeamName
-                      ? 'bg-gradient-to-br from-indigo-500 to-violet-600 ring-indigo-400/35'
-                      : 'bg-gradient-to-br from-sky-500 to-indigo-600 ring-sky-400/30'
-                  }`}
-                >
-                  {initials}
-                </span>
-              )}
-              <span
-                aria-hidden="true"
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
-                  activeTeamName ? 'bg-indigo-500' : 'bg-emerald-500'
+            {hasValidAvatar ? (
+              <img
+                src={userProfile.photoUrl}
+                alt={fullName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className={`w-7 h-7 rounded-[8px] object-cover ring-1 shrink-0 ${
+                  activeTeamName
+                    ? 'ring-indigo-500/45 dark:ring-indigo-400/45'
+                    : 'ring-slate-900/10 dark:ring-white/20'
                 }`}
               />
-            </span>
-            <span className="hidden md:flex flex-col items-start leading-tight max-w-[116px] text-left">
+            ) : (
+              <span
+                className={`w-7 h-7 rounded-[8px] text-white text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                  activeTeamName
+                    ? 'bg-gradient-to-br from-indigo-500 to-violet-600'
+                    : 'bg-gradient-to-br from-sky-600 to-slate-700'
+                }`}
+              >
+                {initials}
+              </span>
+            )}
+            <span className="hidden xl:flex flex-col items-start leading-tight max-w-[110px] text-left">
               <span className="text-xs font-semibold text-slate-900 dark:text-white truncate max-w-full">
                 {firstName}
               </span>
               <span
-                className={`hidden xl:block text-[10px] font-medium truncate max-w-full ${
+                className={`text-[10px] font-medium truncate max-w-full ${
                   activeTeamName
                     ? 'text-indigo-600 dark:text-indigo-300'
                     : 'text-slate-500 dark:text-slate-400'

@@ -19,6 +19,8 @@ import {
   ChevronUp,
   Eye,
   MessageCircle,
+  SlidersHorizontal,
+  BarChart3,
 } from 'lucide-react';
 import {
   CLAIM_STATUSES,
@@ -105,7 +107,40 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<ClaimStatus>('Paga / Creditada');
   const [showOverdueQueue, setShowOverdueQueue] = useState(true);
+  const [showAnalytics, setShowAnalytics] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('ti_dashboard_analytics_open');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [showAllBrandsInChart, setShowAllBrandsInChart] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(
+    () =>
+      storeFilter !== 'ALL' ||
+      brandFilter !== 'ALL' ||
+      paymentFilter !== 'ALL'
+  );
   const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const toggleAnalytics = () => {
+    setShowAnalytics((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('ti_dashboard_analytics_open', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (brandFilter !== 'ALL' || storeFilter !== 'ALL' || paymentFilter !== 'ALL') {
+      setShowAdvancedFilters(true);
+    }
+  }, [brandFilter, storeFilter, paymentFilter]);
 
   // Ref-backed stable callbacks so React.memo on ClaimCard prevents unnecessary re-renders
   const openDetailRef = useRef(onOpenDetailModal);
@@ -312,8 +347,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       })
       .sort((a, b) => b.total - a.total);
     const maxVal = Math.max(...rows.map((r) => r.total), 1);
-    return { rows: rows.slice(0, 6), maxVal };
-  }, [brands, claims]);
+    return {
+      rows: showAllBrandsInChart ? rows : rows.slice(0, 5),
+      totalCount: rows.length,
+      maxVal,
+    };
+  }, [brands, claims, showAllBrandsInChart]);
 
   // Defect Ranking Chart Data
   const defectRankRows = useMemo(() => {
@@ -426,14 +465,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     skuMap,
   ]);
 
-  const activeFiltersCount =
-    (searchQuery.trim() ? 1 : 0) +
+  const advancedFiltersCount =
     (storeFilter !== 'ALL' ? 1 : 0) +
     (brandFilter !== 'ALL' ? 1 : 0) +
-    (statusFilter !== 'ALL' ? 1 : 0) +
     (paymentFilter !== 'ALL' ? 1 : 0) +
     (originFilter !== 'ALL' ? 1 : 0) +
-    (physicalStatusFilter !== 'ALL' ? 1 : 0) +
+    (physicalStatusFilter !== 'ALL' ? 1 : 0);
+
+  const activeFiltersCount =
+    (searchQuery.trim() ? 1 : 0) +
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    advancedFiltersCount +
     (filterSlaOverdueOnly ? 1 : 0) +
     (filterNoNfdOnly ? 1 : 0) +
     (filterNoPaymentOnly ? 1 : 0) +
@@ -509,57 +551,57 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   const kpiCards = [
     {
-      label: 'Total em Tratativas',
+      label: 'Total em tratativas',
       value: formatCurrency(kpiStats.totalValue),
       sub: `${kpiStats.totalClaims} protocolo(s) · ${kpiStats.totalPairs} par(es)`,
-      accent: 'from-sky-500 to-blue-600',
-      icon: <FileText className="w-5 h-5" />,
+      iconTone: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
+      icon: <FileText className="w-4 h-4" />,
     },
     {
-      label: 'Aprovadas / Recuperado',
+      label: 'Aprovadas / recuperado',
       value: formatCurrency(kpiStats.approvedValue),
-      sub: `${kpiStats.approvedCount} aprovada(s) · ${kpiStats.approvedPairs} par(es) (${kpiStats.approvalRate}%)`,
-      accent: 'from-emerald-500 to-teal-600',
-      icon: <CheckCircle2 className="w-5 h-5" />,
+      sub: `${kpiStats.approvedCount} aprovada(s) · ${kpiStats.approvalRate}% do total`,
+      iconTone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+      icon: <CheckCircle2 className="w-4 h-4" />,
     },
     {
-      label: 'Em Análise / Pendentes',
+      label: 'Em análise / pendentes',
       value: formatCurrency(kpiStats.pendingValue),
-      sub: `${kpiStats.pendingCount} aguardando · ${kpiStats.overdueCount} SLA vencido`,
-      accent: 'from-amber-500 to-orange-600',
-      icon: <Clock className="w-5 h-5" />,
+      sub: `${kpiStats.pendingCount} aguardando · ${kpiStats.overdueCount} atrasada(s)`,
+      iconTone: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+      icon: <Clock className="w-4 h-4" />,
     },
     {
-      label: 'NFDs & Fotos Anexadas',
+      label: 'Documentação anexada',
       value: `${kpiStats.totalNfds} NFD(s)`,
       sub: `${kpiStats.totalPhotos} evidência(s) fotográfica(s)`,
-      accent: 'from-indigo-500 to-purple-600',
-      icon: <ImageIcon className="w-5 h-5" />,
+      iconTone: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+      icon: <ImageIcon className="w-4 h-4" />,
     },
   ];
 
   return (
-    <section className="space-y-6 view-animate">
+    <section className="space-y-5 view-animate">
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         {kpiCards.map((k) => (
           <div
             key={k.label}
-            className="liquid-glass liquid-glass-hover p-5 flex items-start justify-between gap-3"
+            className="liquid-glass p-4 sm:p-5 flex items-start justify-between gap-3"
           >
             <div className="space-y-1 min-w-0">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {k.label}
               </p>
-              <p className="text-xl sm:text-2xl font-extrabold tracking-tight truncate tabular-nums">
+              <p className="text-[clamp(1.2rem,1.8vw,1.55rem)] leading-tight font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
                 {k.value}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                 {k.sub}
               </p>
             </div>
             <div
-              className={`w-10 h-10 rounded-xl bg-gradient-to-br ${k.accent} text-white flex items-center justify-center shadow-md shrink-0`}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${k.iconTone}`}
             >
               {k.icon}
             </div>
@@ -567,166 +609,298 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         ))}
       </div>
 
-      {/* Recovery vs Loss Comparison Card */}
-      <RecoveryVsLossCard claims={claims} />
-
-      {/* Analytical Overview Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-        {/* Brand Distribution Bar Chart */}
-        <div className="liquid-glass p-5 sm:p-6 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold">
-                Indenizações por Marca de Calçados
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Consolidado financeiro e pares por fabricante
-              </p>
-            </div>
-            <span className="text-xs font-semibold text-sky-700 dark:text-sky-300 tabular-nums">
-              {brands.length} marca(s)
-            </span>
+      {/* Collapsible Executive Analytics Section */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3 px-0.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <BarChart3 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <span>Resumo financeiro e gráficos</span>
           </div>
-
-          {brands.length === 0 ? (
-            <div className="p-6 rounded-2xl border border-dashed border-slate-300/70 dark:border-white/15 text-center space-y-1 my-auto">
-              <p className="text-xs sm:text-sm font-semibold">
-                Nenhuma marca de calçados cadastrada
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Utilize o botão <strong>&quot;Cadastrar Marca&quot;</strong> no topo para iniciar.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 my-auto">
-              {brandChartRows.rows.map((item) => {
-                const pct =
-                  item.total > 0
-                    ? Math.max(6, Math.round((item.total / brandChartRows.maxVal) * 100))
-                    : 0;
-                return (
-                  <div key={item.brand.id} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-semibold truncate">{item.brand.name}</span>
-                        {item.brand.setaCode && (
-                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                            SETA {item.brand.setaCode}
-                          </span>
-                        )}
-                        <span className="text-[11px] text-slate-500 tabular-nums">
-                          ({item.count} proc. · {item.pairs} par)
-                        </span>
-                      </div>
-                      <span className="font-bold shrink-0 tabular-nums">
-                        {formatCurrency(item.total)}
-                      </span>
-                    </div>
-                    <div className="w-full h-2.5 rounded-full bg-slate-900/5 dark:bg-white/10 overflow-hidden p-0.5">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-300"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={toggleAnalytics}
+            aria-expanded={showAnalytics}
+            className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>{showAnalytics ? 'Ocultar gráficos' : 'Mostrar gráficos'}</span>
+            {showAnalytics ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
 
-        {/* Defect Ranking per Brand */}
-        <div className="liquid-glass p-5 sm:p-6 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold">
-                Ranking de Defeitos por Marca
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Avarias mais recorrentes (qualidade de compra)
-              </p>
-            </div>
-            <select
-              value={defectRankBrandId}
-              onChange={(e) => setDefectRankBrandId(e.target.value)}
-              className="glass-input px-3 py-1.5 text-xs font-medium min-w-[165px]"
-            >
-              <option value="ALL">Todas as Marcas</option>
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                  {b.setaCode ? ` (SETA: ${b.setaCode})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+        {showAnalytics && (
+          <div className="space-y-4 view-animate">
+            <RecoveryVsLossCard claims={claims} />
 
-          {defectRankRows.rows.length === 0 ? (
-            <div className="p-6 rounded-2xl border border-dashed border-slate-300/70 dark:border-white/15 text-center space-y-1 my-auto">
-              <p className="text-xs sm:text-sm font-semibold">
-                Sem dados de defeitos para o filtro selecionado
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                O ranking será gerado automaticamente conforme as avarias forem registradas.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 my-auto">
-              {defectRankRows.rows.map((item, idx) => {
-                const pct = Math.max(
-                  8,
-                  Math.round((item.pairs / defectRankRows.maxPairs) * 100)
-                );
-                return (
-                  <div key={item.reason} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-4 h-4 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold text-[10px] flex items-center justify-center shrink-0 tabular-nums">
-                          {idx + 1}
-                        </span>
-                        <span className="font-semibold truncate">{item.reason}</span>
-                      </div>
-                      <span className="font-bold shrink-0 text-slate-700 dark:text-slate-200 tabular-nums">
-                        {item.pairs} par(es) · {formatCurrency(item.value)}
-                      </span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-slate-900/5 dark:bg-white/10 overflow-hidden p-0.5">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+            {/* Analytical Overview Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+              {/* Brand Distribution Bar Chart */}
+              <div className="liquid-glass p-5 flex flex-col">
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <div>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      Indenizações por marca
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Montante financeiro e pares por fabricante
+                    </p>
                   </div>
-                );
-              })}
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                    {brands.length} marca(s)
+                  </span>
+                </div>
+
+                {brands.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 rounded-xl border border-dashed border-slate-300/70 dark:border-white/15 text-center space-y-1">
+                    <p className="text-xs sm:text-sm font-semibold">
+                      Nenhuma marca cadastrada
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Cadastre um fabricante no topo para acompanhar os valores.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-3">
+                      {brandChartRows.rows.map((item) => {
+                        const pct =
+                          item.total > 0
+                            ? Math.max(4, Math.round((item.total / brandChartRows.maxVal) * 100))
+                            : 0;
+                        return (
+                          <div key={item.brand.id} className="space-y-1">
+                            <div className="flex items-baseline justify-between text-xs gap-2">
+                              <div className="flex items-baseline gap-1.5 min-w-0">
+                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                  {item.brand.name}
+                                </span>
+                                <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                                  {item.count} proc. · {item.pairs} par(es)
+                                </span>
+                              </div>
+                              <span className="font-semibold text-slate-900 dark:text-white shrink-0 tabular-nums">
+                                {formatCurrency(item.total)}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-sky-600 dark:bg-sky-400 transition-all duration-300"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {brandChartRows.totalCount > 5 && (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowAllBrandsInChart((v) => !v)}
+                          className="text-xs font-semibold text-sky-700 dark:text-sky-300 hover:underline"
+                        >
+                          {showAllBrandsInChart
+                            ? 'Mostrar menos'
+                            : `Ver todas (${brandChartRows.totalCount})`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Defect Ranking per Brand */}
+              <div className="liquid-glass p-5 flex flex-col">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+                  <div>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      Principais defeitos
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Avarias mais recorrentes registradas
+                    </p>
+                  </div>
+                  <select
+                    value={defectRankBrandId}
+                    onChange={(e) => setDefectRankBrandId(e.target.value)}
+                    aria-label="Filtrar ranking de defeitos por marca"
+                    className="glass-input px-2.5 py-1.5 text-xs font-medium min-w-[150px]"
+                  >
+                    <option value="ALL">Todas as marcas</option>
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {defectRankRows.rows.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 rounded-xl border border-dashed border-slate-300/70 dark:border-white/15 text-center space-y-1">
+                    <p className="text-xs sm:text-sm font-semibold">
+                      Sem dados para este filtro
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      O ranking é atualizado conforme as tratativas são salvas.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 flex-1">
+                    {defectRankRows.rows.map((item, idx) => {
+                      const pct = Math.max(
+                        6,
+                        Math.round((item.pairs / defectRankRows.maxPairs) * 100)
+                      );
+                      return (
+                        <div key={item.reason} className="space-y-1">
+                          <div className="flex items-baseline justify-between text-xs gap-2">
+                            <div className="flex items-baseline gap-2 min-w-0">
+                              <span className="font-mono text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0 tabular-nums">
+                                {idx + 1}.
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                {item.reason}
+                              </span>
+                            </div>
+                            <span className="font-semibold shrink-0 text-slate-700 dark:text-slate-200 tabular-nums">
+                              {item.pairs} par(es) · {formatCurrency(item.value)}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-amber-500 dark:bg-amber-400 transition-all duration-300"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Filter & Search Bar + Semáforo + View Switcher + Pickup Manifest */}
-      <div className="liquid-glass p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          <div className="relative flex-1">
+      {/* Clean Toolbar: Search + Status + Expandable Filters + View Switcher */}
+      <div className="liquid-glass p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="searchClaimInput"
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchQueryChange(e.target.value)}
-              placeholder="Buscar protocolo, Código SETA, modelo, NFD, NF-e, cliente, loja... (atalho /)"
-              className="glass-input w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm"
+              placeholder="Buscar protocolo, SETA, modelo, NFD, cliente ou loja..."
+              className="glass-input w-full pl-10 pr-9 py-2 text-xs sm:text-sm"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchQueryChange('')}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <select
+              value={statusFilter}
+              onChange={(e) => onStatusFilterChange(e.target.value)}
+              aria-label="Filtrar por status"
+              className="glass-input px-3 py-2 text-xs sm:text-sm font-medium flex-1 sm:flex-initial min-w-[140px]"
+            >
+              <option value="ALL">Todos os status</option>
+              <option value="Aprovada">Aprovadas</option>
+              <option value="Em Análise">Em Análise</option>
+              <option value="Pendente">Pendentes</option>
+              <option value="Paga / Creditada">Pagas / Creditadas</option>
+              <option value="Recusada">Recusadas</option>
+              <option value="Descarte">Descarte</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((v) => !v)}
+              aria-expanded={showAdvancedFilters}
+              className={`apple-btn-secondary px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+                showAdvancedFilters || advancedFiltersCount > 0
+                  ? 'border-sky-500/45 text-sky-700 dark:text-sky-300'
+                  : 'text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filtros</span>
+              {advancedFiltersCount > 0 && (
+                <span className="font-mono text-[11px] font-bold tabular-nums">
+                  ({advancedFiltersCount})
+                </span>
+              )}
+            </button>
+
+            <div className="liquid-pill-bar p-0.5 flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onViewModeChange('grid')}
+                title="Visualização em grade"
+                className={`px-2.5 py-1.5 rounded-[9px] text-xs font-medium flex items-center gap-1 transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Grade</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewModeChange('table')}
+                title="Visualização em tabela"
+                className={`px-2.5 py-1.5 rounded-[9px] text-xs font-medium flex items-center gap-1 transition-colors ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Tabela</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewModeChange('kanban')}
+                title="Visualização em kanban"
+                className={`px-2.5 py-1.5 rounded-[9px] text-xs font-medium flex items-center gap-1 transition-colors ${
+                  viewMode === 'kanban'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Kanban</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Expandable Secondary Filters */}
+        {showAdvancedFilters && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2.5 border-t border-slate-200/70 dark:border-white/8 view-animate">
             <select
               value={originFilter}
               onChange={(e) => setOriginFilter(e.target.value)}
               aria-label="Filtrar por origem"
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              className="glass-input px-3 py-2 text-xs sm:text-sm"
             >
-              <option value="ALL">Todas as Origens</option>
+              <option value="ALL">Todas as origens</option>
               <option value="Estoque / Loja">Estoque / Loja</option>
               <option value="Cliente / Garantia">Garantia CDC (Cliente)</option>
             </select>
@@ -734,9 +908,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <select
               value={storeFilter}
               onChange={(e) => onStoreFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              aria-label="Filtrar por loja"
+              className="glass-input px-3 py-2 text-xs sm:text-sm"
             >
-              <option value="ALL">Todas as Lojas</option>
+              <option value="ALL">Todas as lojas</option>
               {stores.map((st) => (
                 <option key={st} value={st}>
                   {st}
@@ -747,9 +922,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <select
               value={brandFilter}
               onChange={(e) => onBrandFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              aria-label="Filtrar por marca"
+              className="glass-input px-3 py-2 text-xs sm:text-sm"
             >
-              <option value="ALL">Todas as Marcas ({brands.length})</option>
+              <option value="ALL">Todas as marcas ({brands.length})</option>
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -759,26 +935,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </select>
 
             <select
-              value={statusFilter}
-              onChange={(e) => onStatusFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
-            >
-              <option value="ALL">Todos os Status</option>
-              <option value="Aprovada">Aprovadas</option>
-              <option value="Em Análise">Em Análise</option>
-              <option value="Pendente">Pendentes</option>
-              <option value="Paga / Creditada">Pagas / Creditadas</option>
-              <option value="Recusada">Recusadas</option>
-              <option value="Descarte">Descarte</option>
-            </select>
-
-            <select
               value={physicalStatusFilter}
               onChange={(e) => setPhysicalStatusFilter(e.target.value)}
               aria-label="Filtrar por destino físico"
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              className="glass-input px-3 py-2 text-xs sm:text-sm"
             >
-              <option value="ALL">Todos os Destinos</option>
+              <option value="ALL">Todos os destinos</option>
               {PHYSICAL_STATUSES.map((ps) => (
                 <option key={ps} value={ps}>
                   {ps}
@@ -789,149 +951,98 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <select
               value={paymentFilter}
               onChange={(e) => onPaymentFilterChange(e.target.value)}
-              className="glass-input px-3 py-2.5 text-xs sm:text-sm"
+              aria-label="Filtrar por forma de pagamento"
+              className="glass-input px-3 py-2 text-xs sm:text-sm"
             >
-              <option value="ALL">Todas Formas Pgto</option>
+              <option value="ALL">Todas formas de pgto</option>
               <option value="Abatimento em duplicatas pago">Abatimento em duplicatas pago</option>
               <option value="Desconto no próximo pedido">Desconto no próximo pedido</option>
               <option value="Pago em PIX">Pago em PIX</option>
               <option value="Aguardando definição">Aguardando definição</option>
             </select>
           </div>
-        </div>
+        )}
 
-        {/* Semáforo de Alertas + Romaneio de Coleta + Alternador Grade / Kanban */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-0.5">
-              Alertas rápidos:
-            </span>
-
+        {/* Quick Filter Chips (horizontally scrollable on mobile) + Manifest + Count */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-slate-200/70 dark:border-white/8">
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-1 sm:pb-0 -mx-1 px-1">
             <button
               type="button"
               onClick={() => setFilterSlaOverdueOnly((v) => !v)}
-              className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
-                filterSlaOverdueOnly ? 'ring-2 ring-rose-500 bg-rose-500/15' : ''
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition border tabular-nums ${
+                filterSlaOverdueOnly
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                  : 'bg-white/70 dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
               }`}
             >
-              <Clock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-              <span>SLA Vencido</span>
-              <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 tabular-nums">
-                {alertCounters.overdueCount}
-              </span>
+              <Clock className={`w-3.5 h-3.5 ${filterSlaOverdueOnly ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
+              <span>SLA vencido</span>
+              <span className="font-semibold opacity-80">{alertCounters.overdueCount}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setFilterNoNfdOnly((v) => !v)}
-              className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
-                filterNoNfdOnly ? 'ring-2 ring-amber-500 bg-amber-500/15' : ''
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition border tabular-nums ${
+                filterNoNfdOnly
+                  ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                  : 'bg-white/70 dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
               }`}
             >
-              <Receipt className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Aprovadas sem NFD</span>
-              <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 tabular-nums">
-                {alertCounters.noNfdCount}
-              </span>
+              <Receipt className={`w-3.5 h-3.5 ${filterNoNfdOnly ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
+              <span>Sem NFD</span>
+              <span className="font-semibold opacity-80">{alertCounters.noNfdCount}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setFilterNoPaymentOnly((v) => !v)}
-              className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
-                filterNoPaymentOnly ? 'ring-2 ring-indigo-500 bg-indigo-500/15' : ''
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition border tabular-nums ${
+                filterNoPaymentOnly
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                  : 'bg-white/70 dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
               }`}
             >
-              <Wallet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Sem Pgto Definido</span>
-              <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 tabular-nums">
-                {alertCounters.noPaymentCount}
-              </span>
+              <Wallet className={`w-3.5 h-3.5 ${filterNoPaymentOnly ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
+              <span>Sem pgto</span>
+              <span className="font-semibold opacity-80">{alertCounters.noPaymentCount}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setFilterLotAlertOnly((v) => !v)}
-              className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
-                filterLotAlertOnly ? 'ring-2 ring-orange-500 bg-orange-500/15' : ''
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition border tabular-nums ${
+                filterLotAlertOnly
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                  : 'bg-white/70 dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
               }`}
             >
-              <AlertTriangle className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
-              <span>Alerta de Lote (3+)</span>
-              <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-orange-500/15 text-orange-700 dark:text-orange-300 tabular-nums">
-                {alertCounters.lotAlertCount}
-              </span>
+              <AlertTriangle className={`w-3.5 h-3.5 ${filterLotAlertOnly ? 'text-white' : 'text-orange-600 dark:text-orange-400'}`} />
+              <span>Lote 3+</span>
+              <span className="font-semibold opacity-80">{alertCounters.lotAlertCount}</span>
             </button>
 
             {(alertCounters.deleteRequestCount > 0 || filterDeleteRequestedOnly) && (
               <button
                 type="button"
                 onClick={() => setFilterDeleteRequestedOnly((v) => !v)}
-                className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap text-rose-700 dark:text-rose-300 ${
-                  filterDeleteRequestedOnly ? 'ring-2 ring-rose-500 bg-rose-500/15' : ''
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition border tabular-nums ${
+                  filterDeleteRequestedOnly
+                    ? 'bg-rose-700 text-white border-rose-700 shadow-sm'
+                    : 'bg-white/70 dark:bg-white/5 border-rose-300/60 dark:border-rose-400/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10'
                 }`}
               >
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                <span>Exclusões Solicitadas</span>
-                <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 tabular-nums">
-                  {alertCounters.deleteRequestCount}
-                </span>
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Exclusões</span>
+                <span className="font-semibold opacity-80">{alertCounters.deleteRequestCount}</span>
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenPickupManifestModal}
-              className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span>Gerar Romaneio de Coleta</span>
-            </button>
-
-            <div className="liquid-pill-bar p-0.5 flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => onViewModeChange('grid')}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                  viewMode === 'grid'
-                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Grade</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange('table')}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                  viewMode === 'table'
-                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Table2 className="w-3.5 h-3.5" />
-                <span>Tabela</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange('kanban')}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                  viewMode === 'kanban'
-                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Columns3 className="w-3.5 h-3.5" />
-                <span>Kanban</span>
-              </button>
-            </div>
-
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
               {hasActiveFilters
-                ? `Exibindo ${filteredClaims.length} de ${claims.length}`
+                ? `${filteredClaims.length} de ${claims.length} tratativas`
                 : `${claims.length} tratativa(s)`}
             </span>
 
@@ -939,30 +1050,40 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-400/30 hover:bg-rose-500/20 transition inline-flex items-center gap-1"
+                className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
                 <span>Limpar filtros ({activeFiltersCount})</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={onOpenPickupManifestModal}
+              className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Truck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              <span className="hidden md:inline">Romaneio de Coleta</span>
+              <span className="md:hidden">Romaneio</span>
+            </button>
           </div>
         </div>
       </div>
 
       {/* Quick Charge Queue for SLA Overdue Claims */}
       {overdueQueue.length > 0 && (
-        <div className="liquid-glass p-4 border border-rose-400/35 bg-rose-500/6 space-y-3 view-animate">
+        <div className="liquid-glass p-4 space-y-3 view-animate">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Clock className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-xs sm:text-sm font-bold text-rose-800 dark:text-rose-200 truncate">
-                  Fila de Cobrança Rápida — {overdueQueue.length} tratativa(s) com SLA vencido
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {overdueQueue.length} tratativa(s) com SLA vencido
                 </h3>
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                  Ordenada das mais atrasadas para as mais recentes para agilizar a cobrança via WhatsApp.
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  Ordenadas por atraso para agilizar cobrança no WhatsApp.
                 </p>
               </div>
             </div>
@@ -970,14 +1091,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <button
                 type="button"
                 onClick={() => setFilterSlaOverdueOnly(true)}
-                className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold"
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300"
               >
                 Filtrar todas
               </button>
               <button
                 type="button"
                 onClick={() => setShowOverdueQueue((v) => !v)}
-                className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1"
               >
                 <span>{showOverdueQueue ? 'Recolher' : 'Expandir'}</span>
                 {showOverdueQueue ? (
@@ -990,11 +1111,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
 
           {showOverdueQueue && (
-            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+            <div className="divide-y divide-slate-200/70 dark:divide-white/8 max-h-52 overflow-y-auto pr-1">
               {overdueQueue.slice(0, 8).map(({ claim: c, brand, slaInfo }) => (
                 <div
                   key={c.id}
-                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/70 dark:bg-white/5 border border-rose-300/35 dark:border-white/10 text-xs"
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
                   <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">

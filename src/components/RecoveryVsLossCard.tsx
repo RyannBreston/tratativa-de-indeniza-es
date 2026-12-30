@@ -84,26 +84,27 @@ export const RecoveryVsLossCard: React.FC<RecoveryVsLossCardProps> = ({
     <div
       className={
         compact
-          ? 'p-4 sm:p-5 rounded-2xl bg-slate-900/4 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-4'
-          : 'liquid-glass p-5 sm:p-6 space-y-4'
+          ? 'p-4 sm:p-5 rounded-xl bg-slate-50/70 dark:bg-white/4 border border-slate-200/80 dark:border-white/10 space-y-4'
+          : 'liquid-glass p-5 space-y-4'
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className={compact ? 'text-sm font-bold' : 'text-sm sm:text-base font-bold'}>
-            Recuperado vs Perda (Recusada e Descarte)
+          <h2 className={compact ? 'text-sm font-bold text-slate-900 dark:text-white' : 'text-sm sm:text-base font-bold text-slate-900 dark:text-white'}>
+            Recuperado vs perda
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Comparativo financeiro entre indenizações recuperadas e prejuízos encerrados
+            Comparativo entre indenizações recuperadas e prejuízos encerrados
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/30">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold tabular-nums">
+          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Taxa recup.: {stats.recoveryRate}%</span>
+            <span>Recuperação: {stats.recoveryRate}%</span>
           </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-400/30">
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+          <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-300">
             <TrendingDown className="w-3.5 h-3.5" />
             <span>Perda: {stats.lossRate}%</span>
           </span>
@@ -112,28 +113,28 @@ export const RecoveryVsLossCard: React.FC<RecoveryVsLossCardProps> = ({
 
       {/* Stacked comparison bar */}
       <div className="space-y-1.5">
-        <div className="w-full h-4 rounded-full bg-slate-900/8 dark:bg-white/10 overflow-hidden flex p-0.5 gap-0.5">
+        <div className="w-full h-2.5 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden flex gap-0.5">
           {stats.totalValue === 0 ? (
-            <div className="h-full w-full rounded-full bg-slate-300/40 dark:bg-white/10" />
+            <div className="h-full w-full bg-slate-300/40 dark:bg-white/10" />
           ) : (
             <>
               {stats.recoveredOfTotalPct > 0 && (
                 <div
-                  className="h-full rounded-l-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] first:rounded-full last:rounded-full"
+                  className="h-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   style={{ width: `${stats.recoveredOfTotalPct}%` }}
                   title={`Recuperado: ${formatCurrency(stats.recoveredValue)} (${Math.round(stats.recoveredOfTotalPct)}%)`}
                 />
               )}
               {stats.inProgressOfTotalPct > 0 && (
                 <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-orange-400 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] first:rounded-full last:rounded-full"
+                  className="h-full bg-amber-500 dark:bg-amber-400 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   style={{ width: `${stats.inProgressOfTotalPct}%` }}
                   title={`Em andamento: ${formatCurrency(stats.inProgressValue)} (${Math.round(stats.inProgressOfTotalPct)}%)`}
                 />
               )}
               {stats.lossOfTotalPct > 0 && (
                 <div
-                  className="h-full rounded-r-full bg-gradient-to-r from-rose-500 to-slate-600 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] first:rounded-full last:rounded-full"
+                  className="h-full bg-rose-600 dark:bg-rose-500 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   style={{ width: `${stats.lossOfTotalPct}%` }}
                   title={`Perda (Recusada + Descarte): ${formatCurrency(stats.lossValue)} (${Math.round(stats.lossOfTotalPct)}%)`}
                 />
@@ -143,22 +144,22 @@ export const RecoveryVsLossCard: React.FC<RecoveryVsLossCardProps> = ({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
           <span>
-            Base finalizada: <strong className="text-slate-700 dark:text-slate-200">{formatCurrency(stats.finalizedValue)}</strong>
+            Base finalizada: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{formatCurrency(stats.finalizedValue)}</strong>
           </span>
           <span>
-            Total geral: <strong className="text-slate-700 dark:text-slate-200">{formatCurrency(stats.totalValue)}</strong>
+            Total geral: <strong className="text-slate-700 dark:text-slate-200 font-semibold">{formatCurrency(stats.totalValue)}</strong>
           </span>
         </div>
       </div>
 
-      {/* Breakdown tiles */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-3.5 rounded-xl bg-emerald-500/8 border border-emerald-400/25 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-            <span>Recuperado (Aprov. / Paga)</span>
+      {/* Breakdown strip divided with hairlines (no nested boxed cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-3 border-t border-slate-200/80 dark:border-white/10">
+        <div className="py-2 sm:py-0 sm:pr-4 space-y-0.5">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+            <span>Recuperado</span>
           </div>
-          <p className="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+          <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {formatCurrency(stats.recoveredValue)}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
@@ -166,29 +167,29 @@ export const RecoveryVsLossCard: React.FC<RecoveryVsLossCardProps> = ({
           </p>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-rose-500/8 border border-rose-400/25 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
-            <span>Perda (Recusada + Descarte)</span>
+        <div className="py-2 sm:py-0 sm:px-4 space-y-0.5">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>Em análise / pendente</span>
           </div>
-          <p className="text-lg font-extrabold text-rose-700 dark:text-rose-300 tabular-nums">
-            {formatCurrency(stats.lossValue)}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            Rec.: {formatCurrency(stats.refusedValue)} ({stats.refusedCount}) · Desc.: {formatCurrency(stats.discardedValue)} ({stats.discardedCount})
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-amber-500/8 border border-amber-400/25 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-            <Clock className="w-3 h-3 text-amber-500 shrink-0" />
-            <span>Em Análise / Pendente</span>
-          </div>
-          <p className="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
+          <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {formatCurrency(stats.inProgressValue)}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
             {stats.inProgressCount} proc. · {stats.inProgressPairs} par(es) · {Math.round(stats.inProgressOfTotalPct)}%
+          </p>
+        </div>
+
+        <div className="py-2 sm:py-0 sm:pl-4 space-y-0.5">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+            <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+            <span>Perda (recusada / descarte)</span>
+          </div>
+          <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+            {formatCurrency(stats.lossValue)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Rec.: {formatCurrency(stats.refusedValue)} · Desc.: {formatCurrency(stats.discardedValue)}
           </p>
         </div>
       </div>

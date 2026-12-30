@@ -21,49 +21,49 @@ export const StatusBadge: React.FC<{ status: ClaimStatus | string }> = ({ status
   switch (status) {
     case 'Aprovada':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/30 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+          <CheckCircle2 className="w-3 h-3 shrink-0" />
           <span>Aprovada</span>
         </span>
       );
     case 'Paga / Creditada':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-400/30 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300 whitespace-nowrap">
+          <CheckCircle2 className="w-3 h-3 shrink-0" />
           <span>Paga / Creditada</span>
         </span>
       );
     case 'Em Análise':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/30 whitespace-nowrap">
-          <Search className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/12 text-amber-800 dark:text-amber-300 whitespace-nowrap">
+          <Search className="w-3 h-3 shrink-0" />
           <span>Em Análise</span>
         </span>
       );
     case 'Pendente':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-400/30 whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-orange-500/12 text-orange-800 dark:text-orange-300 whitespace-nowrap">
+          <Clock className="w-3 h-3 shrink-0" />
           <span>Pendente</span>
         </span>
       );
     case 'Recusada':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-400/30 whitespace-nowrap">
-          <XCircle className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 whitespace-nowrap">
+          <XCircle className="w-3 h-3 shrink-0" />
           <span>Recusada</span>
         </span>
       );
     case 'Descarte':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-slate-500/15 text-slate-700 dark:text-slate-300 border border-slate-400/30 whitespace-nowrap">
-          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-500/12 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+          <Trash2 className="w-3 h-3 shrink-0" />
           <span>Descarte</span>
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-slate-500/15 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-500/12 text-slate-700 dark:text-slate-300 whitespace-nowrap">
           {status}
         </span>
       );

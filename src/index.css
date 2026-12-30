@@ -183,20 +183,20 @@ html.dark .orb {
   }
 }
 
-/* Core Glass Surfaces */
+/* Core Liquid Glass Surfaces */
 @layer components {
   .liquid-glass {
     background: var(--glass-bg);
-    backdrop-filter: blur(14px) saturate(155%);
-    -webkit-backdrop-filter: blur(14px) saturate(155%);
+    backdrop-filter: blur(16px) saturate(165%);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
     border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-highlight), 0 12px 32px -12px rgba(15, 23, 42, 0.10);
+    box-shadow: var(--glass-highlight), 0 12px 32px -12px rgba(15, 23, 42, 0.11);
     border-radius: 22px;
     transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
   }
 
   html.dark .liquid-glass {
-    box-shadow: var(--glass-highlight), 0 16px 40px -12px rgba(0, 0, 0, 0.50);
+    box-shadow: var(--glass-highlight), 0 16px 40px -12px rgba(0, 0, 0, 0.52);
   }
 
   .liquid-glass-hover:hover {
@@ -211,13 +211,13 @@ html.dark .orb {
 
 .claim-card-perf {
   content-visibility: auto;
-  contain-intrinsic-size: auto 290px;
+  contain-intrinsic-size: auto 240px;
 }
 
 .liquid-glass-modal {
   background: var(--glass-bg-strong);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 28px 64px -16px rgba(15, 23, 42, 0.26);
   border-radius: 26px;
@@ -231,8 +231,8 @@ html.dark .liquid-glass-modal {
 .liquid-pill-bar {
   position: relative;
   background: var(--pill-bg);
-  backdrop-filter: blur(14px) saturate(155%);
-  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), 0 6px 20px -8px rgba(15, 23, 42, 0.08);
   border-radius: 14px;
@@ -249,6 +249,14 @@ html.dark .liquid-glass-modal {
 
 html.dark .glass-input {
   border-color: rgba(255, 255, 255, 0.14);
+}
+
+.glass-input:hover:not(:focus):not(:disabled) {
+  border-color: rgba(14, 165, 233, 0.35);
+}
+
+html.dark .glass-input:hover:not(:focus):not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .glass-input:focus {
@@ -275,12 +283,20 @@ html.dark .glass-input {
   transform: scale(0.98);
 }
 
+.apple-btn-primary:focus-visible,
+.apple-btn-secondary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.28);
+}
+
 .apple-btn-secondary {
   background: var(--glass-bg);
+  backdrop-filter: blur(12px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
   border: 1px solid rgba(148, 163, 184, 0.26);
   box-shadow: var(--glass-highlight), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
   border-radius: 12px;
-  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, border-color 0.15s ease;
 }
 
 html.dark .apple-btn-secondary {
@@ -290,6 +306,11 @@ html.dark .apple-btn-secondary {
 .apple-btn-secondary:hover {
   background: var(--glass-bg-strong);
   transform: translate3d(0, -1px, 0);
+}
+
+html.dark .apple-btn-secondary:hover {
+  background: var(--glass-bg-strong);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .apple-btn-secondary:active {

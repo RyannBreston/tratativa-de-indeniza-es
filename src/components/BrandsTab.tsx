@@ -358,36 +358,36 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
 
         {brands.length > 0 && (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-300/40 dark:border-white/10">
-              <div className="p-3 rounded-2xl bg-slate-900/5 dark:bg-white/5">
-                <span className="text-[11px] font-semibold text-slate-500 block">
-                  Total Cadastradas
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/10 pt-3 border-t border-slate-200/80 dark:border-white/10">
+              <div className="py-2 lg:py-0 lg:pr-4">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                  Total cadastradas
                 </span>
-                <span className="text-lg font-extrabold tabular-nums">
+                <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {brands.length}
                 </span>
               </div>
-              <div className="p-3 rounded-2xl bg-amber-500/10">
-                <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 block">
-                  Com Pendências
+              <div className="py-2 lg:py-0 lg:px-4">
+                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 block">
+                  Com pendências
                 </span>
-                <span className="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
+                <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {overview.withPending}
                 </span>
               </div>
-              <div className="p-3 rounded-2xl bg-rose-500/10">
-                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 block">
-                  SLA Vencido
+              <div className="py-2 lg:py-0 lg:px-4">
+                <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300 block">
+                  SLA vencido
                 </span>
-                <span className="text-lg font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {overview.withOverdue}
                 </span>
               </div>
-              <div className="p-3 rounded-2xl bg-emerald-500/10">
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 block">
-                  Saldo Livre Créditos
+              <div className="py-2 lg:py-0 lg:pl-4">
+                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 block">
+                  Saldo livre créditos
                 </span>
-                <span className="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {formatCurrency(overview.totalAvailableCredit)}
                 </span>
               </div>

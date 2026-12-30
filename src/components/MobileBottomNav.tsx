@@ -24,16 +24,16 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onOpenClaimModal,
 }) => {
   const tabButtonClass = (isActive: boolean) =>
-    `flex-1 min-w-0 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors relative ${
+    `flex-1 min-w-0 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors relative ${
       isActive
-        ? 'text-sky-600 dark:text-sky-400'
+        ? 'text-sky-700 dark:text-sky-300 font-semibold'
         : 'text-slate-500 dark:text-slate-400 active:text-slate-900 dark:active:text-white'
     }`;
 
   return (
     <nav
       aria-label="Navegação Mobile"
-      className="mobile-bottom-nav fixed bottom-0 inset-x-0 z-40 md:hidden px-2 pt-1.5 pb-safe no-print"
+      className="mobile-bottom-nav fixed bottom-0 inset-x-0 z-40 md:hidden px-2 pt-1 pb-safe no-print"
     >
       <div className="max-w-lg mx-auto flex items-center justify-between gap-1">
         <button
@@ -41,6 +41,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => onSwitchTab('dashboard')}
           className={tabButtonClass(activeTab === 'dashboard')}
         >
+          {activeTab === 'dashboard' && (
+            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
+          )}
           <LayoutDashboard className="w-5 h-5" />
           <span className="truncate">Painel</span>
         </button>
@@ -50,6 +53,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => onSwitchTab('approved')}
           className={tabButtonClass(activeTab === 'approved')}
         >
+          {activeTab === 'approved' && (
+            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
+          )}
           <span className="relative">
             <CheckCircle2 className="w-5 h-5" />
             {approvedCount > 0 && (
@@ -65,9 +71,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           onClick={onOpenClaimModal}
           aria-label="Nova Tratativa"
-          className="apple-btn-primary -mt-5 w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-lg ring-4 ring-white/80 dark:ring-slate-900/80"
+          className="apple-btn-primary -mt-4 w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-md ring-4 ring-white/90 dark:ring-slate-900/90"
         >
-          <Plus className="w-6 h-6" />
+          <Plus className="w-5 h-5" />
         </button>
 
         <button
@@ -75,6 +81,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => onSwitchTab('brands')}
           className={tabButtonClass(activeTab === 'brands')}
         >
+          {activeTab === 'brands' && (
+            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
+          )}
           <span className="relative">
             <Tag className="w-5 h-5" />
             {brandsCount > 0 && (
@@ -91,6 +100,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={() => onSwitchTab('report')}
           className={tabButtonClass(activeTab === 'report')}
         >
+          {activeTab === 'report' && (
+            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
+          )}
           <BarChart3 className="w-5 h-5" />
           <span className="truncate">Relatório</span>
         </button>

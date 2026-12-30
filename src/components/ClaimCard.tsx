@@ -8,7 +8,7 @@ import {
   getClaimLotAlertCount,
   getClaimSlaInfo,
 } from '../utils/storage';
-import { PaymentBadge, SlaBadge, StatusBadge } from './Badges';
+import { SlaBadge, StatusBadge } from './Badges';
 import { SafeImage } from './SafeImage';
 
 const STAGGER_DELAY_CLASSES = [
@@ -68,13 +68,13 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
     <article
       onClick={() => onOpenDetail(claim.id)}
       aria-selected={isHighlighted}
-      className={`liquid-glass claim-card-perf group relative overflow-hidden p-5 flex flex-col justify-between gap-3.5 cursor-pointer animate-claim-enter ${staggerClass} transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 ${
+      className={`liquid-glass claim-card-perf group relative overflow-hidden p-4 sm:p-5 flex flex-col justify-between gap-3 cursor-pointer animate-claim-enter ${staggerClass} transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] motion-reduce:animate-none motion-reduce:transition-colors motion-reduce:hover:translate-y-0 ${
         isHighlighted
-          ? '-translate-y-0.5 border-sky-400/80 dark:border-sky-400/80 ring-2 ring-sky-400/35 bg-gradient-to-br from-sky-50/95 to-sky-100/85 dark:from-cyan-900/25 dark:to-blue-900/30 shadow-[0_20px_44px_-12px_rgba(14,165,233,0.28)] dark:shadow-[0_22px_50px_-12px_rgba(14,165,233,0.36)] hover:border-sky-500/95 hover:ring-sky-400/50 hover:shadow-[0_26px_54px_-12px_rgba(14,165,233,0.36)] dark:hover:shadow-[0_28px_56px_-12px_rgba(14,165,233,0.44)]'
-          : 'hover:border-sky-400/55 dark:hover:border-sky-400/50 hover:shadow-[0_22px_46px_-14px_rgba(14,165,233,0.22),0_12px_26px_-12px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_24px_52px_-12px_rgba(14,165,233,0.26),0_16px_36px_-12px_rgba(0,0,0,0.72)]'
+          ? '-translate-y-0.5 border-sky-400/80 dark:border-sky-400/80 ring-2 ring-sky-400/35 bg-gradient-to-br from-sky-50/90 to-sky-100/75 dark:from-cyan-900/25 dark:to-blue-900/30 shadow-[0_20px_44px_-12px_rgba(14,165,233,0.28)] dark:shadow-[0_22px_50px_-12px_rgba(14,165,233,0.36)]'
+          : 'hover:border-sky-400/55 dark:hover:border-sky-400/50 hover:shadow-[0_20px_42px_-14px_rgba(14,165,233,0.20),0_12px_24px_-12px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_22px_48px_-12px_rgba(14,165,233,0.24),0_16px_34px_-12px_rgba(0,0,0,0.7)]'
       }`}
     >
-      {/* Tailwind Liquid Glass Hover Sheen */}
+      {/* Liquid Glass Hover Sheen */}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 dark:via-sky-300/10 to-transparent opacity-0 transition-[transform,opacity] duration-500 ease-out group-hover:translate-x-full group-hover:opacity-100 motion-reduce:hidden"
@@ -83,17 +83,17 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
       {/* Top Highlight Indicator Bar */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute top-0 left-0 right-0 h-1 origin-center bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`pointer-events-none absolute top-0 left-0 right-0 h-0.5 origin-center bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isHighlighted
             ? 'opacity-100 scale-x-100'
-            : 'opacity-0 scale-x-75 group-hover:opacity-85 group-hover:scale-x-100'
+            : 'opacity-0 scale-x-75 group-hover:opacity-80 group-hover:scale-x-100'
         }`}
       />
 
       <div className="space-y-2.5 relative">
         {/* Top Metadata Row */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
             {onToggleSelect && (
               <button
                 type="button"
@@ -104,141 +104,144 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
                 aria-pressed={isSelected}
                 aria-label={isSelected ? 'Remover seleção da tratativa' : 'Selecionar tratativa para destaque'}
                 title={isSelected ? 'Desmarcar tratativa' : 'Selecionar tratativa'}
-                className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all duration-200 ease-out shrink-0 ${
+                className={`w-4 h-4 rounded flex items-center justify-center border transition-all shrink-0 mr-0.5 ${
                   isSelected
-                    ? 'bg-gradient-to-br from-sky-500 to-blue-600 border-sky-500 text-white shadow-sm scale-105'
-                    : 'bg-white/70 dark:bg-slate-900/60 border-slate-300/80 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400 hover:scale-110 active:scale-95'
+                    ? 'bg-sky-600 border-sky-600 text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-white/20 text-transparent hover:border-sky-500'
                 }`}
               >
-                <Check className="w-3 h-3 stroke-[3]" />
+                <Check className="w-2.5 h-2.5 stroke-[3]" />
               </button>
             )}
-            <span
-              className={`font-mono font-bold transition-colors duration-200 ${
-                isHighlighted
-                  ? 'text-sky-700 dark:text-sky-300'
-                  : 'text-sky-700 dark:text-sky-300 group-hover:text-sky-600 dark:group-hover:text-sky-200'
-              }`}
-            >
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
               {claim.protocol}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="font-semibold">{claim.storeName || 'Matriz'}</span>
-            <span aria-hidden="true">·</span>
-            <span className={isCustomerOrigin ? 'font-semibold text-purple-700 dark:text-purple-300' : ''}>
-              {isCustomerOrigin ? 'Garantia CDC' : 'Estoque'}
-            </span>
+            <span className="truncate">{claim.storeName || 'Matriz'}</span>
             {claim.setaCode && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono font-bold">SETA {claim.setaCode}</span>
+                <span className="font-mono">SETA {claim.setaCode}</span>
+              </>
+            )}
+            {isCustomerOrigin && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-purple-700 dark:text-purple-300">
+                  Garantia CDC
+                </span>
               </>
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {isActive && (
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/18 text-sky-700 dark:text-sky-200 border border-sky-400/35 transition-all duration-200">
-                Em foco
-              </span>
-            )}
             <StatusBadge status={claim.status} />
           </div>
         </div>
 
-        {/* Pending Delete Request Banner */}
+        {/* Critical Alert Banners */}
         {claim.deleteRequested && (
-          <div className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-[11px] font-bold text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+          <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/30 text-[11px] font-semibold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 truncate">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Exclusão solicitada</span>
             </span>
             {claim.deleteRequestedByName && (
-              <span className="text-[10px] font-semibold opacity-80 shrink-0 truncate max-w-[110px]">
+              <span className="text-[10px] opacity-80 shrink-0 truncate max-w-[110px]">
                 {claim.deleteRequestedByName}
               </span>
             )}
           </div>
         )}
 
-        {/* Lot Alert Banner */}
         {lotCount >= 3 && (
-          <div className="px-2.5 py-1.5 rounded-xl bg-orange-500/15 border border-orange-400/35 text-[11px] font-bold text-orange-800 dark:text-orange-200 flex items-center justify-between gap-2 transition-colors duration-200 group-hover:bg-orange-500/20">
+          <div className="px-2.5 py-1.5 rounded-lg bg-orange-500/10 border border-orange-400/30 text-[11px] font-semibold text-orange-800 dark:text-orange-200 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Alerta de Lote Defeituoso</span>
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>Alerta de lote</span>
             </span>
-            <span className="tabular-nums">{lotCount} ocorrências em 30d</span>
+            <span className="tabular-nums">{lotCount}x em 30d</span>
           </div>
         )}
 
-        {/* Brand, Model & Details */}
+        {/* Brand, Model & Summary */}
         <div>
           <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-semibold truncate transition-colors duration-200 group-hover:text-slate-700 dark:group-hover:text-slate-200">
+            <span className="font-semibold text-sky-700 dark:text-sky-300 truncate">
               {brand.name}
             </span>
             <span className="shrink-0 tabular-nums">{formatDateBR(claim.date)}</span>
           </div>
           <div className="flex items-center justify-between gap-2 mt-0.5">
             <h3
-              className={`text-sm sm:text-base font-bold leading-snug transition-colors duration-200 line-clamp-1 ${
+              className={`text-sm sm:text-[15px] font-bold leading-snug text-slate-900 dark:text-white transition-colors line-clamp-1 ${
                 isHighlighted
                   ? 'text-sky-700 dark:text-sky-300'
-                  : 'group-hover:text-sky-600 dark:group-hover:text-sky-400'
+                  : 'group-hover:text-sky-700 dark:group-hover:text-sky-300'
               }`}
             >
               {claim.product}
             </h3>
             <ChevronRight
-              className={`w-4 h-4 shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
                 isHighlighted
-                  ? 'text-sky-600 dark:text-sky-300 opacity-100 translate-x-0'
-                  : 'text-sky-500 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0'
+                  ? 'text-sky-600 dark:text-sky-300 translate-x-0.5'
+                  : 'text-slate-300 dark:text-slate-600 group-hover:text-sky-600 dark:group-hover:text-sky-400 group-hover:translate-x-0.5'
               }`}
             />
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">
             {claim.shoeSize && (
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                Grade: {claim.shoeSize} ·{' '}
-              </span>
+              <>
+                <span>Tam. {claim.shoeSize}</span>
+                <span aria-hidden="true"> · </span>
+              </>
             )}
-            <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+            <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">
               {claim.pairsCount || 1} par(es)
-            </span>{' '}
-            · {claim.reason}
+            </span>
+            <span aria-hidden="true"> · </span>
+            <span>{claim.reason}</span>
           </p>
           {isCustomerOrigin && claim.customerName && (
             <p className="text-[11px] text-purple-700 dark:text-purple-300 font-medium mt-0.5 truncate">
               Cliente: {claim.customerName}
-              {claim.customerPhone ? ` (${claim.customerPhone})` : ''}
+              {claim.customerPhone ? ` · ${claim.customerPhone}` : ''}
             </p>
           )}
         </div>
 
-        {/* SLA, NFD, Physical & Payment */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          <SlaBadge slaInfo={slaInfo} />
+        {/* Quiet Inline Metadata Row (SLA + NFD + Payment) */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+          {slaInfo.isOverdue || slaInfo.isDueToday ? (
+            <SlaBadge slaInfo={slaInfo} />
+          ) : slaInfo.daysLeft > 0 ? (
+            <span className="tabular-nums">SLA: {slaInfo.daysLeft}d</span>
+          ) : null}
+          {(slaInfo.isOverdue || slaInfo.isDueToday || slaInfo.daysLeft > 0) && (
+            <span aria-hidden="true">·</span>
+          )}
           <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors duration-200 ${
-              hasNfd
-                ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-400/25'
-                : 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-400/20'
+            className={`inline-flex items-center gap-1 ${
+              hasNfd ? 'font-medium text-indigo-700 dark:text-indigo-300' : ''
             }`}
           >
             <Receipt className="w-3 h-3 shrink-0" />
-            <span>{hasNfd ? `NFD ${claim.nfdNumber || 'Anexada'}` : 'Sem NFD'}</span>
+            <span>{hasNfd ? `NFD ${claim.nfdNumber || 'anexada'}` : 'Sem NFD'}</span>
           </span>
-          <PaymentBadge paymentMethod={claim.paymentMethod} />
+          {claim.paymentMethod && claim.paymentMethod !== 'Aguardando definição' && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="truncate font-medium text-slate-600 dark:text-slate-300">
+                {claim.paymentMethod}
+              </span>
+            </>
+          )}
         </div>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-          Destino: {claim.physicalStatus || 'Aguardando coleta na loja'}
-        </p>
       </div>
 
-      {/* Footer: Photos, Quick Actions & Value */}
-      <div className="relative pt-3 border-t border-slate-300/40 dark:border-white/10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+      {/* Footer: Photos, Value & Quick Actions */}
+      <div className="relative pt-3 border-t border-slate-300/35 dark:border-white/10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
           {photos.slice(0, 3).map((p, idx) => (
             <SafeImage
               key={p.id}
@@ -246,21 +249,21 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
               alt="Foto avaria"
               loading="lazy"
               decoding="async"
-              className={`w-8 h-8 rounded-lg object-cover border border-white/60 shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105 group-hover:-translate-y-0.5`}
-              fallbackClassName="w-8 h-8 rounded-lg shrink-0"
+              className={`w-7 h-7 rounded-md object-cover border border-slate-200/80 dark:border-white/15 transition-transform duration-200 ${PHOTO_DELAY_CLASSES[idx] || 'delay-0'} group-hover:scale-105`}
+              fallbackClassName="w-7 h-7 rounded-md shrink-0"
             />
           ))}
           {photos.length > 3 && (
-            <span className="w-8 h-8 rounded-lg bg-white/50 dark:bg-white/10 text-[11px] font-bold flex items-center justify-center tabular-nums transition-all duration-300 delay-150 group-hover:scale-105 group-hover:-translate-y-0.5">
+            <span className="w-7 h-7 rounded-md bg-slate-100 dark:bg-white/10 text-[10px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-center tabular-nums">
               +{photos.length - 3}
             </span>
           )}
           {photos.length === 0 && (
-            <span className="text-[11px] text-slate-400 italic">Sem fotos</span>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">Sem fotos</span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={(e) => {
@@ -268,9 +271,10 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
               onSendWhatsApp(claim.id);
             }}
             title="Cobrar no WhatsApp"
-            className="p-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 transition-all duration-200 ease-out hover:scale-110 active:scale-95"
+            aria-label={`Cobrar ${claim.protocol} no WhatsApp`}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12 transition-colors"
           >
-            <MessageCircle className="w-3.5 h-3.5" />
+            <MessageCircle className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -279,11 +283,12 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
               onPrintBoxLabel(claim.id);
             }}
             title="Imprimir Etiqueta da Caixa"
-            className="p-2 rounded-lg bg-sky-500/12 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 transition-all duration-200 ease-out hover:scale-110 active:scale-95"
+            aria-label={`Imprimir etiqueta de ${claim.protocol}`}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-4 h-4" />
           </button>
-          <span className="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400 pl-1 tabular-nums transition-transform duration-200 ease-out group-hover:scale-[1.03]">
+          <span className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white pl-1.5 tabular-nums">
             {formatCurrency(claim.value)}
           </span>
         </div>

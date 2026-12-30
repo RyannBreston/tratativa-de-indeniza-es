@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet } from 'lucide-react';
+import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Database, ChevronDown } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { auth, firebaseInitError, isFirebaseConfigured } from './firebase';
 import type {
@@ -222,6 +222,7 @@ export default function App() {
   // Toasts & Scroll Top
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [isDataMenuOpen, setIsDataMenuOpen] = useState(false);
   const pendingDeleteTimersRef = useRef<Map<string, number>>(new Map());
 
   const showToast = useCallback(
@@ -2679,69 +2680,109 @@ export default function App() {
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         title="Voltar ao topo"
-        className={`scroll-top-btn fixed bottom-24 md:bottom-5 right-4 md:right-5 z-30 apple-btn-secondary px-3 py-2.5 md:px-3.5 text-xs font-bold flex items-center gap-1.5 transition-all duration-300 no-print ${
+        aria-label="Voltar ao topo"
+        className={`scroll-top-btn fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30 apple-btn-secondary w-10 h-10 md:w-auto md:h-auto md:px-3.5 md:py-2 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md transition-all duration-200 no-print ${
           showScrollTop
             ? 'opacity-100 translate-y-0'
             : 'opacity-0 pointer-events-none translate-y-3'
         }`}
       >
         <ArrowUp className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-        <span className="hidden sm:inline">Topo</span>
+        <span className="hidden md:inline">Topo</span>
       </button>
 
       {/* Single Print Target */}
       <div id="singlePrintDocumentContainer" className="hidden" />
 
       {/* Footer */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-6 mt-4 border-t border-slate-300/40 dark:border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 no-print">
-        <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
-          <span>Tratativa de Indenizações · Gestão Calçadista, SETA &amp; NFD</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
-            {saveLabel}
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 md:pb-8 mt-6 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            Tratativa de Indenizações
           </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">{saveLabel}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label
-            className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 cursor-pointer flex items-center gap-1.5"
-            title="Importar lote de tratativas de planilha CSV do SETA"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Importar CSV (SETA)</span>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={handleImportSetaCsv}
-            />
-          </label>
+        <div className="relative">
           <button
             type="button"
-            onClick={handleExportBackupJson}
-            className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 flex items-center gap-1.5"
+            onClick={() => setIsDataMenuOpen((v) => !v)}
+            aria-expanded={isDataMenuOpen}
+            className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar Backup</span>
-          </button>
-          <label className="apple-btn-secondary px-3 py-1.5 text-xs font-medium cursor-pointer flex items-center gap-1.5">
-            <Upload className="w-3.5 h-3.5" />
-            <span>Importar Backup</span>
-            <input
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={handleImportBackupJson}
+            <Database className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            <span>Dados e backup</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                isDataMenuOpen ? 'rotate-180' : ''
+              }`}
             />
-          </label>
-          <button
-            type="button"
-            onClick={() => setIsResetModalOpen(true)}
-            className="apple-btn-secondary px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Zerar Dados</span>
           </button>
+
+          {isDataMenuOpen && (
+            <>
+              <div
+                aria-hidden="true"
+                onClick={() => setIsDataMenuOpen(false)}
+                className="fixed inset-0 z-20"
+              />
+              <div className="absolute right-0 bottom-full mb-2 z-30 w-56 liquid-glass-modal p-1.5 shadow-xl space-y-0.5 view-animate">
+                <label
+                  className="w-full px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer flex items-center gap-2 transition-colors"
+                  title="Importar lote de tratativas de planilha CSV do SETA"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>Importar CSV (SETA)</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      setIsDataMenuOpen(false);
+                      void handleImportSetaCsv(e);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDataMenuOpen(false);
+                    handleExportBackupJson();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-2 transition-colors text-left"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Exportar backup JSON</span>
+                </button>
+                <label className="w-full px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer flex items-center gap-2 transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span>Restaurar backup JSON</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      setIsDataMenuOpen(false);
+                      void handleImportBackupJson(e);
+                    }}
+                  />
+                </label>
+                <div className="my-1 border-t border-slate-200/80 dark:border-white/10" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDataMenuOpen(false);
+                    setIsResetModalOpen(true);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors text-left"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Zerar todos os dados</span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </footer>
 
