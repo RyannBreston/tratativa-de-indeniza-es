@@ -10,7 +10,9 @@ import {
 } from 'firebase/auth';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   Code2,
   ExternalLink,
@@ -22,25 +24,38 @@ import {
   Mail,
   MailCheck,
   Moon,
+  Plus,
   RefreshCw,
   ShieldCheck,
+  Star,
   Store,
   Sun,
   User as UserIcon,
+  Users,
+  X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { auth } from '../firebase';
 import { GitHubIcon } from './GitHubDevSeal';
 import { PWAInstallButton } from './PWAInstallButton';
 import type { ThemeMode } from '../types/indemnity';
+import {
+  clearPendingRegistrationDraft,
+  loadPendingRegistrationDraft,
+  normalizeStoreList,
+  savePendingRegistrationDraft,
+  type RegistrationMeta,
+} from '../utils/registrationDraft';
 
 type AuthMode = 'login' | 'register' | 'reset';
+type RegisterStep = 1 | 2;
+type StoreSetupMode = 'stores' | 'invite';
 
 interface LoginScreenProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   unverifiedUser: User | null;
-  onRegistrationMeta: (meta: { displayName: string; storeName: string }) => void;
+  onRegistrationMeta: (meta: RegistrationMeta) => void;
   onVerifiedRefresh: () => Promise<void>;
   onNotify: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
@@ -88,8 +103,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onNotify,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
+  const [registerStep, setRegisterStep] = useState<RegisterStep>(1);
+  const [storeSetupMode, setStoreSetupMode] = useState<StoreSetupMode>('stores');
   const [displayName, setDisplayName] = useState('');
-  const [storeName, setStoreName] = useState('Matriz');
+  const [storesList, setStoresList] = useState<string[]>(['Matriz']);
+  const [primaryStore, setPrimaryStore] = useState('Matriz');
+  const [newStoreInput, setNewStoreInput] = useState('');
+  const [teamNameInput, setTeamNameInput] = useState('');
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -98,23 +119,170 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
+  const pendingDraftForUnverified = unverifiedUser
+    ? loadPendingRegistrationDraft(unverifiedUser.email)
+    : null;
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    if (next === 'register') setRegisterStep(1);
+    setErrorMsg(null);
+    setInfoMsg(null);
+  };
+
+  const handleAddStoreChip = () => {
+    const clean = newStoreInput.trim().slice(0, 80);
+    if (!clean) return;
+    if (storesList.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setNewStoreInput('');
+      return;
+    }
+    if (storesList.length >= 30) {
+      setErrorMsg('Limite máximo de 30 lojas no cadastro inicial.');
+      return;
+    }
+    setStoresList((prev) => [...prev, clean]);
+    setNewStoreInput('');
+    setErrorMsg(null);
+  };
+
+  const handleRemoveStoreChip = (target: string) => {
+    setStoresList((prev) => {
+      const next = prev.filter((item) => item !== target);
+      if (next.length === 0) return prev;
+      if (primaryStore === target) {
+        setPrimaryStore(next[0]);
+      }
+      return next;
+    });
+  };
+
+  const validateAccountStep = (
+    rawName: string,
+    rawEmail: string,
+    rawPass: string,
+    rawConfirm: string
+  ): string | null => {
+    if (!rawName.trim()) return 'Informe seu nome completo.';
+    if (!rawEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail.trim())) {
+      return 'Informe um endereço de e-mail válido.';
+    }
+    if (!rawPass || rawPass.length < 6) {
+      return 'A senha precisa ter no mínimo 6 caracteres.';
+    }
+    if (rawPass !== rawConfirm) {
+      return 'As senhas digitadas não conferem.';
+    }
+    return null;
+  };
+
+  const completeRegistration = async (options?: { skipSetup?: boolean }) => {
+    const cleanName = displayName.trim();
+    const cleanEmail = email.trim();
+    const stepErr = validateAccountStep(cleanName, cleanEmail, password, confirmPassword);
+    if (stepErr) {
+      setRegisterStep(1);
+      setErrorMsg(stepErr);
+      return;
+    }
+
+    let meta: RegistrationMeta;
+    if (options?.skipSetup) {
+      meta = {
+        displayName: cleanName,
+        storeName: 'Matriz',
+        stores: ['Matriz'],
+        mode: 'stores',
+        teamName: '',
+        inviteCode: '',
+        email: cleanEmail,
+      };
+    } else if (storeSetupMode === 'invite') {
+      const cleanCode = inviteCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (cleanCode.length < 6 || cleanCode.length > 24) {
+        setErrorMsg('Informe um código de convite válido (6 a 24 letras ou números).');
+        return;
+      }
+      meta = {
+        displayName: cleanName,
+        storeName: 'Matriz',
+        stores: ['Matriz'],
+        mode: 'invite',
+        inviteCode: cleanCode,
+        email: cleanEmail,
+      };
+    } else {
+      const pendingTyped = newStoreInput.trim().slice(0, 80);
+      const combined = pendingTyped ? [...storesList, pendingTyped] : [...storesList];
+      const normalized = normalizeStoreList(combined, primaryStore);
+      meta = {
+        displayName: cleanName,
+        storeName: normalized.storeName,
+        stores: normalized.stores,
+        mode: 'stores',
+        teamName: teamNameInput.trim().slice(0, 80),
+        email: cleanEmail,
+      };
+    }
+
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setIsSubmitting(true);
+    try {
+      savePendingRegistrationDraft(meta);
+      onRegistrationMeta(meta);
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      await updateProfile(cred.user, { displayName: cleanName });
+      await sendEmailVerification(cred.user);
+      onNotify('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', 'info');
+    } catch (error) {
+      clearPendingRegistrationDraft();
+      setErrorMsg(mapFirebaseAuthError(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+
+    if (mode === 'register') {
+      if (registerStep === 1) {
+        const formElements = e.currentTarget.elements;
+        const rawEmail =
+          (formElements.namedItem('email') as HTMLInputElement | null)?.value ?? email;
+        const rawPassword =
+          (formElements.namedItem('password') as HTMLInputElement | null)?.value ?? password;
+        const rawConfirmPassword =
+          (formElements.namedItem('confirmPassword') as HTMLInputElement | null)?.value ??
+          confirmPassword;
+        const rawDisplayName =
+          (formElements.namedItem('displayName') as HTMLInputElement | null)?.value ?? displayName;
+
+        setDisplayName(rawDisplayName);
+        setEmail(rawEmail);
+        setPassword(rawPassword);
+        setConfirmPassword(rawConfirmPassword);
+
+        const err = validateAccountStep(rawDisplayName, rawEmail, rawPassword, rawConfirmPassword);
+        if (err) {
+          setErrorMsg(err);
+          return;
+        }
+        setRegisterStep(2);
+        return;
+      }
+      await completeRegistration();
+      return;
+    }
 
     const formElements = e.currentTarget.elements;
     const rawEmail =
       (formElements.namedItem('email') as HTMLInputElement | null)?.value ?? email;
     const rawPassword =
       (formElements.namedItem('password') as HTMLInputElement | null)?.value ?? password;
-    const rawConfirmPassword =
-      (formElements.namedItem('confirmPassword') as HTMLInputElement | null)?.value ??
-      confirmPassword;
-    const rawDisplayName =
-      (formElements.namedItem('displayName') as HTMLInputElement | null)?.value ?? displayName;
-    const rawStoreName =
-      (formElements.namedItem('storeName') as HTMLInputElement | null)?.value ?? storeName;
 
     const cleanEmail = rawEmail.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -138,37 +306,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     if (!rawPassword) {
       setErrorMsg('Informe sua senha.');
-      return;
-    }
-
-    if (mode === 'register') {
-      const cleanName = rawDisplayName.trim();
-      const cleanStore = rawStoreName.trim() || 'Matriz';
-      if (!cleanName) {
-        setErrorMsg('Informe seu nome completo.');
-        return;
-      }
-      if (rawPassword.length < 6) {
-        setErrorMsg('A senha precisa ter no mínimo 6 caracteres.');
-        return;
-      }
-      if (rawPassword !== rawConfirmPassword) {
-        setErrorMsg('As senhas digitadas não conferem.');
-        return;
-      }
-
-      setIsSubmitting(true);
-      try {
-        onRegistrationMeta({ displayName: cleanName, storeName: cleanStore });
-        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, rawPassword);
-        await updateProfile(cred.user, { displayName: cleanName });
-        await sendEmailVerification(cred.user);
-        onNotify('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', 'info');
-      } catch (error) {
-        setErrorMsg(mapFirebaseAuthError(error));
-      } finally {
-        setIsSubmitting(false);
-      }
       return;
     }
 
@@ -349,6 +486,38 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   . Clique no link recebido e depois confirme abaixo para liberar seu painel.
                 </p>
 
+                {pendingDraftForUnverified && (
+                  <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-start gap-2">
+                    {pendingDraftForUnverified.mode === 'invite' &&
+                    pendingDraftForUnverified.inviteCode ? (
+                      <Users className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <Store className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 leading-relaxed">
+                      {pendingDraftForUnverified.mode === 'invite' &&
+                      pendingDraftForUnverified.inviteCode ? (
+                        <span>
+                          Ao confirmar, você entrará direto na equipe com o código{' '}
+                          <strong className="font-mono">
+                            {pendingDraftForUnverified.inviteCode}
+                          </strong>
+                          .
+                        </span>
+                      ) : (
+                        <span>
+                          Lojas salvas para ativar ao confirmar:{' '}
+                          <strong>{pendingDraftForUnverified.stores.join(', ')}</strong>
+                          {pendingDraftForUnverified.teamName
+                            ? ` (Grupo: ${pendingDraftForUnverified.teamName})`
+                            : ''}
+                          .
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {errorMsg && (
                   <div
                     role="alert"
@@ -402,20 +571,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {/* Card Title + Sliding Segmented Pill */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div key={`header-${mode}`} className="animate-mode-switch motion-reduce:animate-none">
+                    <div key={`header-${mode}-${registerStep}`} className="animate-mode-switch motion-reduce:animate-none">
                       <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                         {mode === 'login' && 'Entrar no sistema'}
-                        {mode === 'register' && 'Criar nova conta'}
+                        {mode === 'register' && registerStep === 1 && 'Criar nova conta'}
+                        {mode === 'register' && registerStep === 2 && 'Configurar lojas'}
                         {mode === 'reset' && 'Recuperar senha'}
                       </h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {mode === 'login' && 'Acesse seu painel individual de tratativas'}
-                        {mode === 'register' && 'Cadastre um acesso individual para sua loja'}
+                        {mode === 'register' &&
+                          registerStep === 1 &&
+                          'Etapa 1 de 2 · Informe seus dados de acesso'}
+                        {mode === 'register' &&
+                          registerStep === 2 &&
+                          'Etapa 2 de 2 · Cadastre suas lojas ou entre com código'}
                         {mode === 'reset' && 'Receba um link de redefinição no seu e-mail'}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover/card:scale-105 group-hover/card:border-sky-400/45">
-                      <ShieldCheck className="w-5 h-5" />
+                      {mode === 'register' && registerStep === 2 ? (
+                        <Store className="w-5 h-5" />
+                      ) : (
+                        <ShieldCheck className="w-5 h-5" />
+                      )}
                     </div>
                   </div>
 
@@ -430,11 +609,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode('login');
-                          setErrorMsg(null);
-                          setInfoMsg(null);
-                        }}
+                        onClick={() => switchMode('login')}
                         className={`relative z-10 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ${
                           mode === 'login'
                             ? 'text-slate-900 dark:text-white'
@@ -445,11 +620,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode('register');
-                          setErrorMsg(null);
-                          setInfoMsg(null);
-                        }}
+                        onClick={() => switchMode('register')}
                         className={`relative z-10 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ${
                           mode === 'register'
                             ? 'text-slate-900 dark:text-white'
@@ -458,6 +629,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       >
                         Criar Conta
                       </button>
+                    </div>
+                  )}
+
+                  {mode === 'register' && (
+                    <div
+                      aria-label="Etapas do cadastro"
+                      className="flex items-center gap-2 pt-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterStep(1);
+                          setErrorMsg(null);
+                        }}
+                        className={`flex items-center gap-1.5 text-[11px] font-semibold transition-colors ${
+                          registerStep === 1
+                            ? 'text-sky-700 dark:text-sky-300'
+                            : 'text-emerald-700 dark:text-emerald-300 hover:text-sky-600'
+                        }`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center transition ${
+                            registerStep === 1
+                              ? 'bg-sky-600 text-white shadow-sm'
+                              : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {registerStep === 2 ? <Check className="w-3 h-3" /> : '1'}
+                        </span>
+                        <span>Conta</span>
+                      </button>
+
+                      <span
+                        aria-hidden="true"
+                        className={`flex-1 h-px rounded-full transition-colors ${
+                          registerStep === 2
+                            ? 'bg-gradient-to-r from-emerald-500/60 to-sky-500/60'
+                            : 'bg-slate-300/60 dark:bg-white/15'
+                        }`}
+                      />
+
+                      <span
+                        className={`flex items-center gap-1.5 text-[11px] font-semibold transition-colors ${
+                          registerStep === 2
+                            ? 'text-sky-700 dark:text-sky-300'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center transition ${
+                            registerStep === 2
+                              ? 'bg-sky-600 text-white shadow-sm'
+                              : 'bg-slate-500/12 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          2
+                        </span>
+                        <span>Lojas</span>
+                      </span>
                     </div>
                   )}
                 </div>
@@ -479,191 +709,388 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
                 )}
 
-                {/* Animated Email / Password Form */}
+                {/* Animated Form */}
                 <form
-                  key={mode}
+                  key={`${mode}-${registerStep}`}
                   onSubmit={handleSubmit}
                   className="space-y-3.5 animate-mode-switch motion-reduce:animate-none"
                 >
-                  {mode === 'register' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label
-                          htmlFor="authName"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
-                        >
-                          Nome Completo *
-                        </label>
-                        <div className="relative group/input">
-                          <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
-                          <input
-                            id="authName"
-                            name="displayName"
-                            type="text"
-                            required
-                            value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="Seu nome"
-                            className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="authStore"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
-                        >
-                          Loja / Unidade
-                        </label>
-                        <div className="relative group/input">
-                          <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
-                          <input
-                            id="authStore"
-                            name="storeName"
-                            type="text"
-                            value={storeName}
-                            onChange={(e) => setStoreName(e.target.value)}
-                            placeholder="Matriz"
-                            className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <label
-                      htmlFor="authEmail"
-                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
-                    >
-                      E-mail *
-                    </label>
-                    <div className="relative group/input">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
-                      <input
-                        id="authEmail"
-                        name="email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="operador@loja.com.br"
-                        className="glass-input w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  {mode !== 'reset' && (
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label
-                          htmlFor="authPassword"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
-                        >
-                          Senha *
-                        </label>
-                        {mode === 'login' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMode('reset');
-                              setErrorMsg(null);
-                              setInfoMsg(null);
-                            }}
-                            className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-500 hover:underline transition-colors"
-                          >
-                            Esqueci minha senha
-                          </button>
-                        )}
-                      </div>
-                      <div className="relative group/input">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
-                        <input
-                          id="authPassword"
-                          name="password"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder={mode === 'register' ? 'Mínimo 6 caracteres' : 'Sua senha'}
-                          className="glass-input w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm"
-                        />
+                  {mode === 'register' && registerStep === 2 ? (
+                    <div className="space-y-3.5">
+                      <div className="liquid-pill-bar p-1 grid grid-cols-2 gap-1">
                         <button
                           type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-all duration-200 hover:scale-110 active:scale-95"
+                          onClick={() => {
+                            setStoreSetupMode('stores');
+                            setErrorMsg(null);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                            storeSetupMode === 'stores'
+                              ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
                         >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
+                          <Store className="w-3.5 h-3.5" />
+                          <span>Minhas lojas</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStoreSetupMode('invite');
+                            setErrorMsg(null);
+                          }}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                            storeSetupMode === 'invite'
+                              ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          <span>Código de equipe</span>
                         </button>
                       </div>
-                    </div>
-                  )}
 
-                  {mode === 'register' && (
-                    <div>
-                      <label
-                        htmlFor="authConfirmPassword"
-                        className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
-                      >
-                        Confirmar Senha *
-                      </label>
-                      <div className="relative group/input">
-                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
-                        <input
-                          id="authConfirmPassword"
-                          name="confirmPassword"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Repita a senha"
-                          className="glass-input w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm"
-                        />
+                      {storeSetupMode === 'stores' ? (
+                        <div className="space-y-3">
+                          <div>
+                            <label
+                              htmlFor="regNewStoreInput"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                            >
+                              Adicionar loja / filial
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <div className="relative group/input flex-1">
+                                <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors group-focus-within/input:text-sky-500" />
+                                <input
+                                  id="regNewStoreInput"
+                                  type="text"
+                                  maxLength={80}
+                                  value={newStoreInput}
+                                  onChange={(e) => setNewStoreInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleAddStoreChip();
+                                    }
+                                  }}
+                                  placeholder="Ex: Filial Shopping, Centro..."
+                                  className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleAddStoreChip}
+                                aria-label="Adicionar loja"
+                                title="Adicionar loja"
+                                className="apple-btn-secondary px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1 shrink-0"
+                              >
+                                <Plus className="w-4 h-4" />
+                                <span>Add</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>Lojas cadastradas ({storesList.length})</span>
+                              <span>Clique na estrela para marcar a principal</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                              {storesList.map((st) => {
+                                const isPrimary = primaryStore === st;
+                                return (
+                                  <div
+                                    key={st}
+                                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-xl border text-xs font-semibold transition ${
+                                      isPrimary
+                                        ? 'bg-sky-500/15 border-sky-400/45 text-sky-900 dark:text-sky-100'
+                                        : 'bg-white/60 dark:bg-white/5 border-slate-300/45 dark:border-white/15 text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => setPrimaryStore(st)}
+                                      title={
+                                        isPrimary
+                                          ? 'Loja principal'
+                                          : `Definir ${st} como loja principal`
+                                      }
+                                      className="inline-flex items-center gap-1"
+                                    >
+                                      <Star
+                                        className={`w-3 h-3 shrink-0 ${
+                                          isPrimary
+                                            ? 'fill-sky-500 text-sky-500'
+                                            : 'text-slate-400 hover:text-sky-500'
+                                        }`}
+                                      />
+                                      <span className="max-w-[140px] truncate">{st}</span>
+                                    </button>
+                                    {storesList.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveStoreChip(st)}
+                                        aria-label={`Remover loja ${st}`}
+                                        className="p-0.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="regTeamNameInput"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                            >
+                              Nome da rede / equipe <span className="text-slate-400 font-normal">(opcional)</span>
+                            </label>
+                            <div className="relative group/input">
+                              <Users className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors group-focus-within/input:text-sky-500" />
+                              <input
+                                id="regTeamNameInput"
+                                type="text"
+                                maxLength={80}
+                                value={teamNameInput}
+                                onChange={(e) => setTeamNameInput(e.target.value)}
+                                placeholder="Ex: Rede Super Moda"
+                                className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
+                              />
+                            </div>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                              Se preencher, já criamos o espaço compartilhado com código de convite após confirmar seu e-mail.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5 py-1">
+                          <div>
+                            <label
+                              htmlFor="regInviteCodeInput"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                            >
+                              Código de convite da equipe *
+                            </label>
+                            <div className="relative group/input">
+                              <Users className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors group-focus-within/input:text-sky-500" />
+                              <input
+                                id="regInviteCodeInput"
+                                type="text"
+                                maxLength={24}
+                                value={inviteCodeInput}
+                                onChange={(e) =>
+                                  setInviteCodeInput(
+                                    e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+                                  )
+                                }
+                                placeholder="EX: AB12CD34"
+                                className="glass-input w-full pl-10 pr-3.5 py-2.5 text-sm font-mono tracking-widest uppercase"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                            Peça o código ao administrador da loja. Após confirmar seu e-mail, sua conta entra direto no painel compartilhado da equipe.
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            setRegisterStep(1);
+                            setErrorMsg(null);
+                          }}
+                          className="apple-btn-secondary px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Voltar</span>
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isSubmitting}
+                          className="group/btn apple-btn-primary relative overflow-hidden flex-1 py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-[0_14px_28px_-8px_rgba(37,99,235,0.52)] active:scale-[0.985]"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full motion-reduce:hidden"
+                          />
+                          <span className="relative">
+                            {isSubmitting ? 'Criando...' : 'Concluir Cadastro'}
+                          </span>
+                          <ArrowRight className="relative w-4 h-4 transition-transform duration-200 ease-out group-hover/btn:translate-x-1" />
+                        </button>
                       </div>
+
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void completeRegistration({ skipSetup: true })}
+                        className="w-full py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors disabled:opacity-50"
+                      >
+                        Configurar depois (usar apenas &ldquo;Matriz&rdquo;)
+                      </button>
                     </div>
-                  )}
+                  ) : (
+                    <>
+                      {mode === 'register' && (
+                        <div>
+                          <label
+                            htmlFor="authName"
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                          >
+                            Nome Completo *
+                          </label>
+                          <div className="relative group/input">
+                            <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
+                            <input
+                              id="authName"
+                              name="displayName"
+                              type="text"
+                              required
+                              autoComplete="name"
+                              value={displayName}
+                              onChange={(e) => setDisplayName(e.target.value)}
+                              placeholder="Seu nome completo"
+                              className="glass-input w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm"
+                            />
+                          </div>
+                        </div>
+                      )}
 
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="group/btn apple-btn-primary relative overflow-hidden w-full py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 mt-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-[0_14px_28px_-8px_rgba(37,99,235,0.52)] active:scale-[0.985]"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full motion-reduce:hidden"
-                    />
-                    <span className="relative">
-                      {isSubmitting
-                        ? 'Processando...'
-                        : mode === 'login'
-                        ? 'Entrar no Painel'
-                        : mode === 'register'
-                        ? 'Criar Minha Conta'
-                        : 'Enviar Link de Recuperação'}
-                    </span>
-                    <ArrowRight className="relative w-4 h-4 transition-transform duration-200 ease-out group-hover/btn:translate-x-1" />
-                  </button>
+                      <div>
+                        <label
+                          htmlFor="authEmail"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                        >
+                          E-mail *
+                        </label>
+                        <div className="relative group/input">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
+                          <input
+                            id="authEmail"
+                            name="email"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="operador@loja.com.br"
+                            className="glass-input w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm"
+                          />
+                        </div>
+                      </div>
 
-                  {mode === 'reset' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('login');
-                        setErrorMsg(null);
-                        setInfoMsg(null);
-                      }}
-                      className="w-full py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-                    >
-                      Voltar para o login
-                    </button>
+                      {mode !== 'reset' && (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor="authPassword"
+                              className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              Senha *
+                            </label>
+                            {mode === 'login' && (
+                              <button
+                                type="button"
+                                onClick={() => switchMode('reset')}
+                                className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-500 hover:underline transition-colors"
+                              >
+                                Esqueci minha senha
+                              </button>
+                            )}
+                          </div>
+                          <div className="relative group/input">
+                            <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
+                            <input
+                              id="authPassword"
+                              name="password"
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder={mode === 'register' ? 'Mínimo 6 caracteres' : 'Sua senha'}
+                              className="glass-input w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white transition-all duration-200 hover:scale-110 active:scale-95"
+                            >
+                              {showPassword ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {mode === 'register' && (
+                        <div>
+                          <label
+                            htmlFor="authConfirmPassword"
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                          >
+                            Confirmar Senha *
+                          </label>
+                          <div className="relative group/input">
+                            <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-200 group-focus-within/input:text-sky-500 group-focus-within/input:scale-110" />
+                            <input
+                              id="authConfirmPassword"
+                              name="confirmPassword"
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              autoComplete="new-password"
+                              value={confirmPassword}
+                              onChange={(e) => setConfirmPassword(e.target.value)}
+                              placeholder="Repita a senha"
+                              className="glass-input w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="group/btn apple-btn-primary relative overflow-hidden w-full py-2.5 px-4 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60 mt-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-[0_14px_28px_-8px_rgba(37,99,235,0.52)] active:scale-[0.985]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover/btn:translate-x-full motion-reduce:hidden"
+                        />
+                        <span className="relative">
+                          {isSubmitting
+                            ? 'Processando...'
+                            : mode === 'login'
+                            ? 'Entrar no Painel'
+                            : mode === 'register'
+                            ? 'Próximo: Cadastrar Lojas'
+                            : 'Enviar Link de Recuperação'}
+                        </span>
+                        <ArrowRight className="relative w-4 h-4 transition-transform duration-200 ease-out group-hover/btn:translate-x-1" />
+                      </button>
+
+                      {mode === 'reset' && (
+                        <button
+                          type="button"
+                          onClick={() => switchMode('login')}
+                          className="w-full py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                        >
+                          Voltar para o login
+                        </button>
+                      )}
+                    </>
                   )}
                 </form>
               </>

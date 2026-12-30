@@ -24,6 +24,11 @@ import type {
 } from './types/indemnity';
 import { parseBackupJsonText, parseSetaCsvText } from './utils/importParsers';
 import {
+  clearPendingRegistrationDraft,
+  loadPendingRegistrationDraft,
+  type RegistrationMeta,
+} from './utils/registrationDraft';
+import {
   buildBoxLabelHtml,
   buildClaimSummaryText,
   buildClaimWhatsAppMessage,
@@ -158,7 +163,7 @@ export default function App() {
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [hasLegacyLocalData, setHasLegacyLocalData] = useState(false);
-  const registrationMetaRef = useRef<{ displayName: string; storeName: string } | null>(null);
+  const registrationMetaRef = useRef<RegistrationMeta | null>(null);
 
   const [brands, setBrands] = useState<Brand[]>([]);
   const [claims, setClaims] = useState<Claim[]>([]);
@@ -376,15 +381,23 @@ export default function App() {
 
     void (async () => {
       try {
+        const pendingDraft =
+          registrationMetaRef.current ||
+          loadPendingRegistrationDraft(firebaseUser.email);
+
         const [localScoped, legacyState, profile] = await Promise.all([
           loadAppState(uid),
           loadAppState(),
           loadOrCreateUserProfile(firebaseUser, {
-            storeName: registrationMetaRef.current?.storeName,
+            storeName: pendingDraft?.storeName,
+            stores: pendingDraft?.stores,
             theme,
           }),
         ]);
         registrationMetaRef.current = null;
+        if (pendingDraft) {
+          clearPendingRegistrationDraft();
+        }
         if (!active) return;
 
         const hasLegacy = legacyState.brands.length > 0 || legacyState.claims.length > 0;
@@ -403,6 +416,56 @@ export default function App() {
           } else {
             setTeamInfo(teamCheck.team);
             setTeamMembers(teamCheck.members);
+          }
+        } else if (pendingDraft) {
+          if (pendingDraft.mode === 'invite' && pendingDraft.inviteCode) {
+            try {
+              const joined = await joinTeamByInviteCode(
+                firebaseUser,
+                resolvedProfile,
+                pendingDraft.inviteCode
+              );
+              if (!active) return;
+              resolvedProfile = { ...resolvedProfile, activeTeamId: joined.teamId };
+              showToast(`Você entrou na equipe "${joined.teamName}"!`, 'success');
+            } catch (err) {
+              if (!active) return;
+              showToast(
+                err instanceof Error
+                  ? `Não foi possível entrar na equipe automaticamente: ${err.message}`
+                  : 'Não foi possível aplicar o código de convite automaticamente.',
+                'warning'
+              );
+            }
+          } else if (pendingDraft.mode === 'stores' && pendingDraft.teamName) {
+            try {
+              const createdTeam = await createTeamWorkspace(
+                firebaseUser,
+                resolvedProfile,
+                pendingDraft.teamName,
+                {
+                  brands: [],
+                  claims: [],
+                  creditUsages: [],
+                  stores: pendingDraft.stores,
+                }
+              );
+              if (!active) return;
+              resolvedProfile = { ...resolvedProfile, activeTeamId: createdTeam.id };
+              setTeamInfo(createdTeam);
+              showToast(
+                `Grupo "${createdTeam.name}" criado com ${createdTeam.stores.length} loja(s)!`,
+                'success'
+              );
+            } catch (err) {
+              if (!active) return;
+              showToast(
+                err instanceof Error
+                  ? `Suas lojas foram salvas no perfil, mas não foi possível criar a equipe automaticamente: ${err.message}`
+                  : 'Suas lojas foram salvas no perfil pessoal.',
+                'warning'
+              );
+            }
           }
         }
 
