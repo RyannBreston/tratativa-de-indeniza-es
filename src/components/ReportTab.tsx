@@ -57,7 +57,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
     return claims
       .filter((c) => {
         const payMethod = c.paymentMethod || 'Aguardando definição';
-        const storeName = c.storeName || 'Matriz';
+        const storeName = c.storeName || 'Loja Principal';
         const originType = c.originType || 'Estoque / Loja';
         const physicalStatus = c.physicalStatus || 'Aguardando coleta na loja';
         if (storeFilter !== 'ALL' && storeName !== storeFilter) return false;
@@ -144,7 +144,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
       const brand = getBrandById(brands, c.brandId);
       return [
         c.protocol,
-        c.storeName || 'Matriz',
+        c.storeName || 'Loja Principal',
         c.originType || 'Estoque / Loja',
         c.customerName || '',
         formatDateBR(c.date),
@@ -538,7 +538,7 @@ export const ReportTab: React.FC<ReportTabProps> = ({
                       <td className="py-3 px-3.5 font-semibold whitespace-nowrap">
                         {c.protocol}
                         <span className="block text-[11px] font-normal text-slate-500 tabular-nums">
-                          {c.storeName || 'Matriz'} · {formatDateBR(c.date)}
+                          {c.storeName || 'Loja Principal'} · {formatDateBR(c.date)}
                         </span>
                       </td>
                       <td className="py-3 px-3.5 font-mono text-xs font-bold whitespace-nowrap">

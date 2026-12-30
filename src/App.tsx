@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { applyActionCode, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Database, ChevronDown } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { auth, firebaseInitError, isFirebaseConfigured } from './firebase';
@@ -28,6 +28,11 @@ import {
   loadPendingRegistrationDraft,
   type RegistrationMeta,
 } from './utils/registrationDraft';
+import {
+  clearAuthActionParamsFromUrl,
+  mapActionCodeError,
+  readAuthActionParamsFromUrl,
+} from './utils/firebaseActionLink';
 import {
   buildBoxLabelHtml,
   buildClaimSummaryText,
@@ -144,10 +149,10 @@ const DEFAULT_USER_PROFILE: UserProfileData = {
   displayName: 'Usuário',
   email: '',
   photoUrl: '',
-  storeName: 'Matriz',
+  storeName: 'Loja Principal',
   roleTitle: 'Operador de Indenizações',
   theme: 'light',
-  stores: ['Matriz'],
+  stores: ['Loja Principal'],
 };
 
 const THEME_PREF_KEY = 'tratativa_theme_pref_v1';
@@ -157,6 +162,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [unverifiedUser, setUnverifiedUser] = useState<User | null>(null);
+  const [externalAuthFeedback, setExternalAuthFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [pendingResetOobCode, setPendingResetOobCode] = useState<string | null>(null);
+  const authActionHandledRef = useRef(false);
   const [userProfile, setUserProfile] = useState<UserProfileData>(DEFAULT_USER_PROFILE);
   const [teamInfo, setTeamInfo] = useState<TeamInfo | null>(null);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
@@ -167,7 +178,7 @@ export default function App() {
 
   const [brands, setBrands] = useState<Brand[]>([]);
   const [claims, setClaims] = useState<Claim[]>([]);
-  const [stores, setStores] = useState<string[]>(['Matriz']);
+  const [stores, setStores] = useState<string[]>(['Loja Principal']);
   const [creditUsages, setCreditUsages] = useState<CreditUsage[]>([]);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -283,7 +294,7 @@ export default function App() {
         setTeamMembers([]);
         setBrands([]);
         setClaims([]);
-        setStores(['Matriz']);
+        setStores(['Loja Principal']);
         setCreditUsages([]);
         setDetailClaimId(null);
         setIsAccountModalOpen(false);
@@ -318,6 +329,48 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  // Process Firebase Auth email action links directly in-app (bypasses firebaseapp.com timeouts)
+  useEffect(() => {
+    if (!authReady || !isFirebaseConfigured || !auth || authActionHandledRef.current) return;
+    const action = readAuthActionParamsFromUrl();
+    if (!action) return;
+    authActionHandledRef.current = true;
+    clearAuthActionParamsFromUrl();
+
+    if (action.mode === 'verifyEmail') {
+      void (async () => {
+        try {
+          await applyActionCode(auth, action.oobCode);
+          if (auth.currentUser) {
+            await auth.currentUser.reload();
+            const refreshed = auth.currentUser;
+            if (refreshed && refreshed.emailVerified) {
+              await refreshed.getIdToken(true);
+              setUnverifiedUser(null);
+              setFirebaseUser(refreshed);
+              showToast('E-mail confirmado com sucesso! Bem-vindo ao painel.', 'success');
+              return;
+            }
+          }
+          setExternalAuthFeedback({
+            type: 'success',
+            message: 'E-mail confirmado com sucesso! Agora você já pode entrar na sua conta.',
+          });
+          showToast('E-mail confirmado com sucesso!', 'success');
+        } catch (error) {
+          const msg = mapActionCodeError(error);
+          setExternalAuthFeedback({ type: 'error', message: msg });
+          showToast(msg, 'error');
+        }
+      })();
+      return;
+    }
+
+    if (action.mode === 'resetPassword') {
+      setPendingResetOobCode(action.oobCode);
+    }
+  }, [authReady, showToast]);
 
   const hydratePersonalWorkspace = useCallback(
     async (user: User, profile: UserProfileData) => {
@@ -528,7 +581,7 @@ export default function App() {
           return;
         }
         setTeamInfo(team);
-        setStores(team.stores.length > 0 ? team.stores : ['Matriz']);
+        setStores(team.stores.length > 0 ? team.stores : ['Loja Principal']);
       },
       onMembers: (members) => {
         setTeamMembers(members);
@@ -558,7 +611,7 @@ export default function App() {
         setIsLoaded(true);
         setIsSyncingCloud(false);
       },
-    });
+    }, { uid: firebaseUser.uid, email: firebaseUser.email });
 
     return unsubscribe;
   }, [firebaseUser, userProfile.activeTeamId, showToast]);
@@ -814,7 +867,7 @@ export default function App() {
     return (
       teamInfo.ownerId === firebaseUser.uid ||
       isDelegatedAdmin ||
-      firebaseUser.email === 'supermodadiasdavila@gmail.com'
+      firebaseUser.email?.toLowerCase() === 'supermodadiasdavila@gmail.com'
     );
   }, [teamInfo, teamMembers, firebaseUser]);
 
@@ -843,10 +896,15 @@ export default function App() {
     return matching.length > 0 ? matching : currentMemberAllowedStores;
   }, [currentMemberAllowedStores, stores]);
 
+  const visibleStores = useMemo<string[]>(() => {
+    if (!currentMemberAllowedStores) return stores;
+    return editableStores || currentMemberAllowedStores;
+  }, [currentMemberAllowedStores, editableStores, stores]);
+
   const canEditStoreName = useCallback(
     (storeName?: string) => {
       if (!currentMemberAllowedStores) return true;
-      const target = (storeName || 'Matriz').trim() || 'Matriz';
+      const target = (storeName || 'Loja Principal').trim() || 'Loja Principal';
       return currentMemberAllowedStores.includes(target);
     },
     [currentMemberAllowedStores]
@@ -867,7 +925,7 @@ export default function App() {
             id: c.id,
             protocol: c.protocol,
             brandName: brand.name,
-            storeName: c.storeName || 'Matriz',
+            storeName: c.storeName || 'Loja Principal',
             requestedByName: c.deleteRequestedByName || 'Membro da equipe',
             reason: c.deleteRequestReason || undefined,
           };
@@ -1054,7 +1112,7 @@ export default function App() {
 
   const warnReadOnlyStore = (storeName?: string) => {
     showToast(
-      `Modo visualização: sua conta não tem permissão para editar tratativas da loja "${storeName || 'Matriz'}".`,
+      `Acesso restrito: sua conta não tem permissão para acessar ou editar tratativas da loja "${storeName || 'Loja Principal'}".`,
       'warning'
     );
   };
@@ -1699,7 +1757,7 @@ export default function App() {
     const rawPhone = (claim.customerPhone || '').replace(/\D/g, '');
     const msg =
       `Olá, *${claim.customerName || 'Cliente'}*! Aqui é da loja *${
-        claim.storeName || 'Matriz'
+        claim.storeName || 'Loja Principal'
       }*.\n` +
       `Sobre o seu atendimento de garantia (${claim.protocol}) referente ao calçado *${claim.product}* (${brand.name}):\n` +
       `• Status atual: *${claim.status}*\n\n` +
@@ -2047,7 +2105,7 @@ export default function App() {
       return;
     }
     const filtered = stores.filter((s) => s !== name);
-    const nextStores = filtered.length > 0 ? filtered : ['Matriz'];
+    const nextStores = filtered.length > 0 ? filtered : ['Loja Principal'];
     setStores(nextStores);
     persistWorkspaceStores(nextStores);
     showToast('Loja removida da lista.', 'info');
@@ -2220,7 +2278,7 @@ export default function App() {
 
     setBrands([]);
     setClaims([]);
-    setStores(['Matriz']);
+    setStores(['Loja Principal']);
     setCreditUsages([]);
     setIsResetModalOpen(false);
 
@@ -2264,7 +2322,7 @@ export default function App() {
         }
 
         try {
-          persistWorkspaceStores(['Matriz']);
+          persistWorkspaceStores(['Loja Principal']);
         } catch {
           // Store reset fallback
         }
@@ -2462,8 +2520,8 @@ export default function App() {
       await updateTeamMemberStoresInCloud(teamInfo.id, memberUid, cleaned);
       showToast(
         cleaned.length > 0
-          ? `${targetMember.displayName} agora edita apenas: ${cleaned.join(', ')}.`
-          : `${targetMember.displayName} agora pode editar todas as lojas.`,
+          ? `${targetMember.displayName} agora tem acesso exclusivo a: ${cleaned.join(', ')}.`
+          : `${targetMember.displayName} agora tem acesso a todas as lojas da equipe.`,
         'success'
       );
     } catch (err) {
@@ -2617,6 +2675,10 @@ export default function App() {
           }}
           onVerifiedRefresh={handleVerifiedRefresh}
           onNotify={showToast}
+          externalFeedback={externalAuthFeedback}
+          onClearExternalFeedback={() => setExternalAuthFeedback(null)}
+          initialResetOobCode={pendingResetOobCode}
+          onResetOobCodeDone={() => setPendingResetOobCode(null)}
         />
       </>
     );
@@ -2675,7 +2737,7 @@ export default function App() {
           <DashboardTab
             brands={brands}
             claims={claims}
-            stores={stores}
+            stores={visibleStores}
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             storeFilter={storeFilter}
@@ -2791,7 +2853,7 @@ export default function App() {
             <ReportTab
               brands={brands}
               claims={claims}
-              stores={stores}
+              stores={visibleStores}
               reportStatusFilter={reportStatusFilter}
               onReportStatusFilterChange={setReportStatusFilter}
               onNotify={showToast}
@@ -2807,7 +2869,7 @@ export default function App() {
         editingClaim={editingClaim}
         brands={brands}
         claims={claims}
-        stores={stores}
+        stores={visibleStores}
         editableStores={editableStores}
         duplicateDraft={duplicateClaimDraft}
         newlyCreatedBrandId={newlyCreatedBrandId}

@@ -82,7 +82,7 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
         return a.brand.name.localeCompare(b.brand.name) * mult;
       }
       if (sortCol === 'store') {
-        return (a.claim.storeName || 'Matriz').localeCompare(b.claim.storeName || 'Matriz') * mult;
+        return (a.claim.storeName || 'Loja Principal').localeCompare(b.claim.storeName || 'Loja Principal') * mult;
       }
       if (sortCol === 'value') {
         return ((Number(a.claim.value) || 0) - (Number(b.claim.value) || 0)) * mult;
@@ -299,7 +299,7 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                   </td>
 
                   <td className="py-2.5 px-2 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
-                    {c.storeName || 'Matriz'}
+                    {c.storeName || 'Loja Principal'}
                   </td>
 
                   <td className="py-2.5 px-2 max-w-[190px] truncate text-slate-600 dark:text-slate-300 hidden xl:table-cell">

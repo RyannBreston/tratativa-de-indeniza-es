@@ -63,7 +63,7 @@ export function parseBackupJsonText(rawText: string): ParsedBackupResult {
   const stores =
     Array.isArray(obj.stores) && obj.stores.length > 0
       ? obj.stores.filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
-      : ['Matriz'];
+      : ['Loja Principal'];
 
   const creditUsages = Array.isArray(obj.creditUsages)
     ? obj.creditUsages.filter((u, idx): u is CreditUsage => {
@@ -87,7 +87,7 @@ export function parseBackupJsonText(rawText: string): ParsedBackupResult {
   return {
     brands: validBrands,
     claims: validClaims,
-    stores: stores.length > 0 ? stores : ['Matriz'],
+    stores: stores.length > 0 ? stores : ['Loja Principal'],
     creditUsages,
     warnings,
   };
@@ -167,7 +167,7 @@ export function parseSetaCsvText(
     const totalValue = Math.max(0.01, Number.isFinite(parsedVal) ? parsedVal : 0.01);
     const reason = cols[6] || 'Descolamento de solado';
     const originNfe = cols[7] || '';
-    const storeName = cols[8] || nextStores[0] || 'Matriz';
+    const storeName = cols[8] || nextStores[0] || 'Loja Principal';
 
     if (!nextStores.includes(storeName)) nextStores.push(storeName);
 

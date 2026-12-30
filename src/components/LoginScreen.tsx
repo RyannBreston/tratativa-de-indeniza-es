@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  applyActionCode,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
+  verifyPasswordResetCode,
   type User,
 } from 'firebase/auth';
 import {
@@ -15,10 +18,12 @@ import {
   Check,
   CheckCircle2,
   Code2,
+  Coffee,
   ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Lock,
   LogOut,
   Mail,
@@ -46,6 +51,10 @@ import {
   savePendingRegistrationDraft,
   type RegistrationMeta,
 } from '../utils/registrationDraft';
+import {
+  extractOobCodeFromInput,
+  mapActionCodeError,
+} from '../utils/firebaseActionLink';
 
 type AuthMode = 'login' | 'register' | 'reset';
 type RegisterStep = 1 | 2;
@@ -58,6 +67,10 @@ interface LoginScreenProps {
   onRegistrationMeta: (meta: RegistrationMeta) => void;
   onVerifiedRefresh: () => Promise<void>;
   onNotify: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
+  externalFeedback?: { type: 'success' | 'error'; message: string } | null;
+  onClearExternalFeedback?: () => void;
+  initialResetOobCode?: string | null;
+  onResetOobCodeDone?: () => void;
 }
 
 function mapFirebaseAuthError(error: unknown): string {
@@ -101,13 +114,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onRegistrationMeta,
   onVerifiedRefresh,
   onNotify,
+  externalFeedback,
+  onClearExternalFeedback,
+  initialResetOobCode,
+  onResetOobCodeDone,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [registerStep, setRegisterStep] = useState<RegisterStep>(1);
   const [storeSetupMode, setStoreSetupMode] = useState<StoreSetupMode>('stores');
   const [displayName, setDisplayName] = useState('');
-  const [storesList, setStoresList] = useState<string[]>(['Matriz']);
-  const [primaryStore, setPrimaryStore] = useState('Matriz');
+  const [storesList, setStoresList] = useState<string[]>([]);
+  const [primaryStore, setPrimaryStore] = useState('');
   const [newStoreInput, setNewStoreInput] = useState('');
   const [teamNameInput, setTeamNameInput] = useState('');
   const [inviteCodeInput, setInviteCodeInput] = useState('');
@@ -118,6 +135,69 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [showManualVerify, setShowManualVerify] = useState(true);
+  const [manualVerifyInput, setManualVerifyInput] = useState('');
+  const [isApplyingCode, setIsApplyingCode] = useState(false);
+  const [resetOobEmail, setResetOobEmail] = useState<string | null>(null);
+  const [resetOobLoading, setResetOobLoading] = useState(false);
+  const [resetOobError, setResetOobError] = useState<string | null>(null);
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
+
+  useEffect(() => {
+    if (!externalFeedback) return;
+    if (externalFeedback.type === 'success') {
+      setInfoMsg(externalFeedback.message);
+      setErrorMsg(null);
+    } else {
+      setErrorMsg(externalFeedback.message);
+      setInfoMsg(null);
+    }
+    onClearExternalFeedback?.();
+  }, [externalFeedback, onClearExternalFeedback]);
+
+  useEffect(() => {
+    if (!initialResetOobCode || !auth) return;
+    let active = true;
+    setResetOobLoading(true);
+    setResetOobError(null);
+    setResetOobEmail(null);
+    void verifyPasswordResetCode(auth, initialResetOobCode)
+      .then((verifiedEmail) => {
+        if (!active) return;
+        setResetOobEmail(verifiedEmail);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setResetOobError(mapActionCodeError(error));
+      })
+      .finally(() => {
+        if (active) setResetOobLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialResetOobCode]);
+
+  const sendVerificationSafely = async (user: User) => {
+    try {
+      await sendEmailVerification(user, { url: window.location.origin });
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      if (
+        code === 'auth/unauthorized-continue-uri' ||
+        code === 'auth/invalid-continue-uri' ||
+        code === 'auth/missing-continue-uri'
+      ) {
+        await sendEmailVerification(user);
+        return;
+      }
+      throw error;
+    }
+  };
 
   const pendingDraftForUnverified = unverifiedUser
     ? loadPendingRegistrationDraft(unverifiedUser.email)
@@ -141,7 +221,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setErrorMsg('Limite máximo de 30 lojas no cadastro inicial.');
       return;
     }
-    setStoresList((prev) => [...prev, clean]);
+    setStoresList((prev) => {
+      if (prev.length === 0) setPrimaryStore(clean);
+      return [...prev, clean];
+    });
     setNewStoreInput('');
     setErrorMsg(null);
   };
@@ -149,9 +232,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleRemoveStoreChip = (target: string) => {
     setStoresList((prev) => {
       const next = prev.filter((item) => item !== target);
-      if (next.length === 0) return prev;
       if (primaryStore === target) {
-        setPrimaryStore(next[0]);
+        setPrimaryStore(next[0] || '');
       }
       return next;
     });
@@ -190,8 +272,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     if (options?.skipSetup) {
       meta = {
         displayName: cleanName,
-        storeName: 'Matriz',
-        stores: ['Matriz'],
+        storeName: 'Loja Principal',
+        stores: ['Loja Principal'],
         mode: 'stores',
         teamName: '',
         inviteCode: '',
@@ -205,8 +287,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }
       meta = {
         displayName: cleanName,
-        storeName: 'Matriz',
-        stores: ['Matriz'],
+        storeName: 'Loja Principal',
+        stores: ['Loja Principal'],
         mode: 'invite',
         inviteCode: cleanCode,
         email: cleanEmail,
@@ -214,7 +296,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } else {
       const pendingTyped = newStoreInput.trim().slice(0, 80);
       const combined = pendingTyped ? [...storesList, pendingTyped] : [...storesList];
-      const normalized = normalizeStoreList(combined, primaryStore);
+      if (combined.length === 0) {
+        setErrorMsg('Adicione pelo menos uma loja ou clique em "Configurar depois".');
+        return;
+      }
+      const normalized = normalizeStoreList(combined, primaryStore || combined[0]);
       meta = {
         displayName: cleanName,
         storeName: normalized.storeName,
@@ -233,7 +319,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       onRegistrationMeta(meta);
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       await updateProfile(cred.user, { displayName: cleanName });
-      await sendEmailVerification(cred.user);
+      await sendVerificationSafely(cred.user);
       onNotify('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', 'info');
     } catch (error) {
       clearPendingRegistrationDraft();
@@ -326,11 +412,62 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setInfoMsg(null);
     setIsSubmitting(true);
     try {
-      await sendEmailVerification(unverifiedUser);
+      await sendVerificationSafely(unverifiedUser);
       setInfoMsg('Novo e-mail de verificação enviado! Confira também a pasta de spam.');
       onNotify('Link de verificação reenviado.', 'success');
     } catch (error) {
       setErrorMsg(mapFirebaseAuthError(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleApplyManualVerification = async () => {
+    const code = extractOobCodeFromInput(manualVerifyInput);
+    if (!code) {
+      setErrorMsg(
+        'Cole o link completo recebido no e-mail (mesmo que ele não abra no navegador) ou apenas o código de verificação.'
+      );
+      return;
+    }
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setIsApplyingCode(true);
+    try {
+      await applyActionCode(auth, code);
+      setManualVerifyInput('');
+      setShowManualVerify(false);
+      setInfoMsg('E-mail confirmado com sucesso! Liberando seu painel...');
+      await onVerifiedRefresh();
+    } catch (error) {
+      setErrorMsg(mapActionCodeError(error));
+    } finally {
+      setIsApplyingCode(false);
+    }
+  };
+
+  const handleConfirmPasswordResetSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!initialResetOobCode) return;
+    if (newResetPassword.length < 6) {
+      setResetOobError('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (newResetPassword !== confirmResetPassword) {
+      setResetOobError('As senhas não coincidem.');
+      return;
+    }
+    setResetOobError(null);
+    setIsSubmitting(true);
+    try {
+      await confirmPasswordReset(auth, initialResetOobCode, newResetPassword);
+      setNewResetPassword('');
+      setConfirmResetPassword('');
+      setInfoMsg('Senha redefinida com sucesso! Entre com sua nova senha.');
+      onNotify('Senha atualizada com sucesso!', 'success');
+      onResetOobCodeDone?.();
+    } catch (error) {
+      setResetOobError(mapActionCodeError(error));
     } finally {
       setIsSubmitting(false);
     }
@@ -565,6 +702,163 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <span>Usar outra conta</span>
                   </button>
                 </div>
+
+                {/* Fallback when firebaseapp.com times out on user network */}
+                <div className="pt-3 border-t border-slate-300/40 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowManualVerify((prev) => !prev);
+                      setErrorMsg(null);
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:text-sky-600 dark:hover:text-sky-200 transition-colors"
+                  >
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {showManualVerify
+                        ? 'Ocultar confirmação por link colado'
+                        : 'O link do e-mail não abriu? Confirmar aqui'}
+                    </span>
+                  </button>
+
+                  {showManualVerify && (
+                    <div className="mt-3 p-3.5 rounded-xl bg-white/55 dark:bg-white/5 border border-white/75 dark:border-white/15 space-y-2.5 animate-mode-switch">
+                      <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                        Confirmar direto por aqui (sem abrir{' '}
+                        <span className="font-mono text-[10px]">firebaseapp.com</span>):
+                      </p>
+                      <ol className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal list-inside leading-relaxed">
+                        <li>Abra o e-mail de confirmação recebido.</li>
+                        <li>Segure ou clique com o botão direito no link e copie o endereço.</li>
+                        <li>Cole abaixo e toque em <strong>Confirmar e-mail agora</strong>.</li>
+                      </ol>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={manualVerifyInput}
+                          onChange={(e) => setManualVerifyInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleApplyManualVerification();
+                            }
+                          }}
+                          placeholder="Cole o link do e-mail ou código aqui..."
+                          className="glass-input flex-1 min-w-0 px-3 py-2 text-[11px] font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const text = await navigator.clipboard.readText();
+                              if (text) {
+                                setManualVerifyInput(text.trim());
+                                setErrorMsg(null);
+                              }
+                            } catch {
+                              setErrorMsg('Não foi possível ler a área de transferência. Cole manualmente no campo.');
+                            }
+                          }}
+                          className="apple-btn-secondary px-2.5 py-2 text-[11px] font-semibold shrink-0"
+                        >
+                          Colar
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isApplyingCode || !manualVerifyInput.trim()}
+                        onClick={() => void handleApplyManualVerification()}
+                        className="apple-btn-primary w-full py-2 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-55"
+                      >
+                        <CheckCircle2 className={`w-3.5 h-3.5 ${isApplyingCode ? 'animate-pulse' : ''}`} />
+                        <span>
+                          {isApplyingCode ? 'Confirmando e-mail...' : 'Confirmar e-mail agora'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : initialResetOobCode ? (
+              <div className="space-y-4 animate-mode-switch motion-reduce:animate-none">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                      Definir nova senha
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {resetOobEmail
+                        ? `Conta: ${resetOobEmail}`
+                        : 'Validando link de redefinição'}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                </div>
+
+                {resetOobLoading && (
+                  <div className="p-4 rounded-xl bg-white/45 dark:bg-white/5 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />
+                    <span>Verificando link de segurança...</span>
+                  </div>
+                )}
+
+                {resetOobError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{resetOobError}</span>
+                  </div>
+                )}
+
+                {!resetOobLoading && resetOobEmail && (
+                  <form onSubmit={handleConfirmPasswordResetSubmit} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                        Nova senha
+                      </label>
+                      <input
+                        type="password"
+                        value={newResetPassword}
+                        onChange={(e) => setNewResetPassword(e.target.value)}
+                        placeholder="Mínimo 6 caracteres"
+                        autoComplete="new-password"
+                        className="glass-input w-full px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                        Confirmar nova senha
+                      </label>
+                      <input
+                        type="password"
+                        value={confirmResetPassword}
+                        onChange={(e) => setConfirmResetPassword(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        autoComplete="new-password"
+                        className="glass-input w-full px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="apple-btn-primary w-full py-2.5 px-4 text-sm font-semibold disabled:opacity-60"
+                    >
+                      {isSubmitting ? 'Salvando nova senha...' : 'Salvar nova senha'}
+                    </button>
+                  </form>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onResetOobCodeDone?.()}
+                  className="w-full py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors"
+                >
+                  Voltar para o login
+                </button>
               </div>
             ) : (
               <>
@@ -794,40 +1088,46 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                               <span>Lojas cadastradas ({storesList.length})</span>
-                              <span>Clique na estrela para marcar a principal</span>
+                              {storesList.length > 0 && (
+                                <span>Clique na estrela para marcar a principal</span>
+                              )}
                             </div>
-                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-0.5">
-                              {storesList.map((st) => {
-                                const isPrimary = primaryStore === st;
-                                return (
-                                  <div
-                                    key={st}
-                                    className={`inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-xl border text-xs font-semibold transition ${
-                                      isPrimary
-                                        ? 'bg-sky-500/15 border-sky-400/45 text-sky-900 dark:text-sky-100'
-                                        : 'bg-white/60 dark:bg-white/5 border-slate-300/45 dark:border-white/15 text-slate-700 dark:text-slate-200'
-                                    }`}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => setPrimaryStore(st)}
-                                      title={
+                            {storesList.length === 0 ? (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 italic py-1">
+                                Nenhuma loja adicionada ainda. Digite o nome acima e clique em Add.
+                              </p>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-0.5">
+                                {storesList.map((st) => {
+                                  const isPrimary = primaryStore === st;
+                                  return (
+                                    <div
+                                      key={st}
+                                      className={`inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-xl border text-xs font-semibold transition ${
                                         isPrimary
-                                          ? 'Loja principal'
-                                          : `Definir ${st} como loja principal`
-                                      }
-                                      className="inline-flex items-center gap-1"
+                                          ? 'bg-sky-500/15 border-sky-400/45 text-sky-900 dark:text-sky-100'
+                                          : 'bg-white/60 dark:bg-white/5 border-slate-300/45 dark:border-white/15 text-slate-700 dark:text-slate-200'
+                                      }`}
                                     >
-                                      <Star
-                                        className={`w-3 h-3 shrink-0 ${
+                                      <button
+                                        type="button"
+                                        onClick={() => setPrimaryStore(st)}
+                                        title={
                                           isPrimary
-                                            ? 'fill-sky-500 text-sky-500'
-                                            : 'text-slate-400 hover:text-sky-500'
-                                        }`}
-                                      />
-                                      <span className="max-w-[140px] truncate">{st}</span>
-                                    </button>
-                                    {storesList.length > 1 && (
+                                            ? 'Loja principal'
+                                            : `Definir ${st} como loja principal`
+                                        }
+                                        className="inline-flex items-center gap-1"
+                                      >
+                                        <Star
+                                          className={`w-3 h-3 shrink-0 ${
+                                            isPrimary
+                                              ? 'fill-sky-500 text-sky-500'
+                                              : 'text-slate-400 hover:text-sky-500'
+                                          }`}
+                                        />
+                                        <span className="max-w-[140px] truncate">{st}</span>
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => handleRemoveStoreChip(st)}
@@ -836,11 +1136,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                                       >
                                         <X className="w-3 h-3" />
                                       </button>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
 
                           <div>
@@ -934,7 +1234,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         onClick={() => void completeRegistration({ skipSetup: true })}
                         className="w-full py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 transition-colors disabled:opacity-50"
                       >
-                        Configurar depois (usar apenas &ldquo;Matriz&rdquo;)
+                        Configurar depois
                       </button>
                     </div>
                   ) : (
@@ -1103,28 +1403,52 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <footer className="max-w-6xl w-full mx-auto text-center sm:text-left text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-300/40 dark:border-white/10 animate-fade-slide-up [animation-delay:320ms] motion-reduce:animate-none">
         <span>Tratativa de Indenizações · Autenticação Segura por Usuário</span>
 
-        <a
-          href="https://github.com/RyannBreston"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Acessar GitHub de RyannBreston (Desenvolvedor)"
-          aria-label="GitHub de RyannBreston — Selo Dev"
-          className="group inline-flex items-center gap-2 rounded-2xl px-3.5 py-2 backdrop-blur-xl bg-white/65 dark:bg-slate-900/55 border border-white/80 dark:border-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_10px_28px_-12px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_12px_30px_-10px_rgba(0,0,0,0.55)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-sky-400/60 dark:hover:border-sky-400/40 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_14px_32px_-10px_rgba(14,165,233,0.28)]"
-        >
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 text-white font-bold text-[10px] tracking-wide uppercase shadow-sm shadow-blue-600/25 shrink-0">
-            <Code2 className="w-3 h-3 shrink-0" />
-            <span>Dev</span>
-          </span>
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5">
+          <a
+            href="https://github.com/RyannBreston"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Acessar GitHub de RyannBreston (Desenvolvedor)"
+            aria-label="GitHub de RyannBreston — Selo Dev"
+            className="group inline-flex items-center gap-2 rounded-2xl px-3.5 py-2 backdrop-blur-xl bg-white/65 dark:bg-slate-900/55 border border-white/80 dark:border-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_10px_28px_-12px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_12px_30px_-10px_rgba(0,0,0,0.55)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-sky-400/60 dark:hover:border-sky-400/40 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_14px_32px_-10px_rgba(14,165,233,0.28)]"
+          >
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 text-white font-bold text-[10px] tracking-wide uppercase shadow-sm shadow-blue-600/25 shrink-0">
+              <Code2 className="w-3 h-3 shrink-0" />
+              <span>Dev</span>
+            </span>
 
-          <span className="w-px h-4 bg-slate-300/60 dark:bg-white/15 shrink-0" aria-hidden="true" />
+            <span className="w-px h-4 bg-slate-300/60 dark:bg-white/15 shrink-0" aria-hidden="true" />
 
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
-            <GitHubIcon className="w-4 h-4 shrink-0" />
-            <span className="font-mono">@RyannBreston</span>
-          </span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
+              <GitHubIcon className="w-4 h-4 shrink-0" />
+              <span className="font-mono">@RyannBreston</span>
+            </span>
 
-          <ExternalLink className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-sky-600 dark:group-hover:text-sky-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
-        </a>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-sky-600 dark:group-hover:text-sky-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+          </a>
+
+          <a
+            href="https://ko-fi.com/ryannbreston"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Apoiar o desenvolvedor no Ko-fi"
+            aria-label="Donate — Apoiar RyannBreston no Ko-fi"
+            className="group inline-flex items-center gap-2 rounded-2xl px-3.5 py-2 backdrop-blur-xl bg-white/65 dark:bg-slate-900/55 border border-white/80 dark:border-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_10px_28px_-12px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.16),0_12px_30px_-10px_rgba(0,0,0,0.55)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-rose-400/60 dark:hover:border-rose-400/40 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_14px_32px_-10px_rgba(244,63,94,0.28)]"
+          >
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-[#ff5e5b] to-rose-500 text-white font-bold text-[10px] tracking-wide uppercase shadow-sm shadow-rose-500/25 shrink-0">
+              <Coffee className="w-3 h-3 shrink-0" />
+              <span>Donate</span>
+            </span>
+
+            <span className="w-px h-4 bg-slate-300/60 dark:bg-white/15 shrink-0" aria-hidden="true" />
+
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 group-hover:text-rose-600 dark:group-hover:text-rose-300 transition-colors">
+              Ko-fi
+            </span>
+
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 group-hover:text-rose-500 dark:group-hover:text-rose-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+          </a>
+        </div>
       </footer>
     </div>
   );

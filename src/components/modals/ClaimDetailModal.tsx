@@ -204,7 +204,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                 ·
               </span>
               <span className="text-xs font-semibold">
-                {claim.storeName || 'Matriz'}
+                {claim.storeName || 'Loja Principal'}
               </span>
               <span aria-hidden="true" className="text-slate-400">
                 ·
@@ -267,8 +267,8 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
           <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-center gap-2">
             <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
             <span>
-              <strong>Modo visualização:</strong> sua conta pode consultar tratativas de{' '}
-              <strong>{claim.storeName || 'Matriz'}</strong>, mas editar apenas registros das suas lojas liberadas.
+              <strong>Acesso restrito:</strong> sua conta não tem permissão para acessar registros de{' '}
+              <strong>{claim.storeName || 'Loja Principal'}</strong>.
             </span>
           </div>
         )}

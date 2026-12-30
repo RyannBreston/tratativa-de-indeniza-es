@@ -55,7 +55,7 @@ function clampStores(stores: string[]): string[] {
     .map((s) => clampStr(s, 80))
     .filter(Boolean)
     .slice(0, 30);
-  return valid.length > 0 ? valid : ['Matriz'];
+  return valid.length > 0 ? valid : ['Loja Principal'];
 }
 
 function clampTimeline(timeline: TimelineEntry[] | undefined): TimelineEntry[] {
@@ -169,7 +169,7 @@ function toClaimPayload(
     protocol: clampNonEmptyStr(claim.protocol, 40, `IND-${Date.now()}`),
     originType:
       claim.originType === 'Cliente / Garantia' ? 'Cliente / Garantia' : 'Estoque / Loja',
-    storeName: clampNonEmptyStr(claim.storeName, 80, 'Matriz'),
+    storeName: clampNonEmptyStr(claim.storeName, 80, 'Loja Principal'),
     requester: clampStr(claim.requester, 80),
     customerName: clampStr(claim.customerName, 100),
     customerPhone: clampStr(claim.customerPhone, 40),
@@ -266,7 +266,7 @@ function mapDocToClaim(id: string, raw: DocumentData): Claim {
     protocol: String(raw.protocol || ''),
     originType:
       raw.originType === 'Cliente / Garantia' ? 'Cliente / Garantia' : 'Estoque / Loja',
-    storeName: String(raw.storeName || 'Matriz'),
+    storeName: String(raw.storeName || 'Loja Principal'),
     requester: String(raw.requester || ''),
     customerName: String(raw.customerName || ''),
     customerPhone: String(raw.customerPhone || ''),
@@ -399,10 +399,10 @@ export async function loadOrCreateUserProfile(
       displayName: String(data.displayName || user.displayName || user.email || 'Usuário'),
       email: String(data.email || user.email || ''),
       photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : user.photoURL || '',
-      storeName: String(data.storeName || 'Matriz'),
+      storeName: String(data.storeName || 'Loja Principal'),
       roleTitle: String(data.roleTitle || 'Operador de Indenizações'),
       theme: data.theme === 'dark' ? 'dark' : 'light',
-      stores: Array.isArray(data.stores) && data.stores.length > 0 ? data.stores.map(String) : ['Matriz'],
+      stores: Array.isArray(data.stores) && data.stores.length > 0 ? data.stores.map(String) : ['Loja Principal'],
       activeTeamId: typeof data.activeTeamId === 'string' ? data.activeTeamId : '',
     };
   }
@@ -412,7 +412,7 @@ export async function loadOrCreateUserProfile(
     80,
     'Usuário'
   );
-  const storeName = clampNonEmptyStr(defaults?.storeName, 80, 'Matriz');
+  const storeName = clampNonEmptyStr(defaults?.storeName, 80, 'Loja Principal');
   const storesList = clampStores(defaults?.stores || [storeName]);
 
   const newProfile: Record<string, unknown> = {
@@ -481,7 +481,7 @@ export async function updateUserProfileInCloud(
     updateFields.displayName = clampNonEmptyStr(patch.displayName, 80, 'Usuário');
   }
   if (patch.storeName !== undefined) {
-    updateFields.storeName = clampNonEmptyStr(patch.storeName, 80, 'Matriz');
+    updateFields.storeName = clampNonEmptyStr(patch.storeName, 80, 'Loja Principal');
   }
   if (patch.roleTitle !== undefined) {
     updateFields.roleTitle = clampNonEmptyStr(patch.roleTitle, 50, 'Operador de Indenizações');
@@ -648,19 +648,88 @@ export function subscribeTeamWorkspace(
     onTeamInfo: (team: TeamInfo | null) => void;
     onMembers: (members: TeamMember[]) => void;
     onError: (err: unknown) => void;
-  }
+  },
+  viewer?: { uid?: string; email?: string | null }
 ): Unsubscribe {
   const safeTeamId = sanitizeId(teamId, 'team');
   const filter = where('teamId', '==', safeTeamId);
+  const viewerUid = viewer?.uid || '';
+  const isGlobalDevAdmin =
+    (viewer?.email || '').trim().toLowerCase() === 'supermodadiasdavila@gmail.com';
 
   let latestRawClaims: Claim[] = [];
   let latestAttachments: HydratedAttachmentsMap = new Map();
   let hasClaimsSnap = false;
+  let unsubClaims: Unsubscribe | null = null;
+  let activeClaimsScopeKey: string | null = null;
+  let latestTeamOwnerId = '';
+  let latestMembers: TeamMember[] = [];
+  let hasMembersSnap = false;
+  let hasTeamSnap = false;
 
   const emitClaims = () => {
     if (!hasClaimsSnap) return;
     callbacks.onClaims(hydrateClaimsWithAttachments(latestRawClaims, latestAttachments), latestAttachments);
   };
+
+  const attachClaimsSubscription = (allowedStores: string[] | null) => {
+    const scopeKey =
+      allowedStores && allowedStores.length > 0
+        ? `stores:${allowedStores.slice().sort().join('|')}`
+        : 'all';
+    if (activeClaimsScopeKey === scopeKey && unsubClaims) return;
+    activeClaimsScopeKey = scopeKey;
+    if (unsubClaims) {
+      unsubClaims();
+      unsubClaims = null;
+    }
+
+    const claimsQuery =
+      allowedStores && allowedStores.length > 0
+        ? query(
+            collection(db, 'teams', safeTeamId, 'claims'),
+            filter,
+            where('storeName', 'in', allowedStores.slice(0, 30)),
+            limit(300)
+          )
+        : query(collection(db, 'teams', safeTeamId, 'claims'), filter, limit(300));
+
+    unsubClaims = onSnapshot(
+      claimsQuery,
+      (snap) => {
+        latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
+        hasClaimsSnap = true;
+        emitClaims();
+      },
+      callbacks.onError
+    );
+  };
+
+  const syncClaimsScope = () => {
+    if (!viewerUid || isGlobalDevAdmin) {
+      attachClaimsSubscription(null);
+      return;
+    }
+    if (!hasMembersSnap || !hasTeamSnap) return;
+    if (latestTeamOwnerId && latestTeamOwnerId === viewerUid) {
+      attachClaimsSubscription(null);
+      return;
+    }
+    const selfMember = latestMembers.find((m) => m.uid === viewerUid);
+    if (!selfMember || selfMember.role === 'owner' || selfMember.role === 'admin') {
+      attachClaimsSubscription(null);
+      return;
+    }
+    const allowed = Array.isArray(selfMember.allowedStores)
+      ? selfMember.allowedStores.map((s) => s.trim()).filter(Boolean)
+      : [];
+    attachClaimsSubscription(allowed.length > 0 ? allowed : null);
+  };
+
+  // Start immediately for global DEV admin or when viewer isn't specified
+  if (!viewerUid || isGlobalDevAdmin) {
+    attachClaimsSubscription(null);
+  }
 
   const unsubTeam = onSnapshot(
     doc(db, 'teams', safeTeamId),
@@ -670,13 +739,16 @@ export function subscribeTeamWorkspace(
         return;
       }
       const d = snap.data();
+      latestTeamOwnerId = String(d.ownerId || '');
+      hasTeamSnap = true;
       callbacks.onTeamInfo({
         id: String(d.id || snap.id),
         name: String(d.name || 'Equipe da Loja'),
-        ownerId: String(d.ownerId || ''),
+        ownerId: latestTeamOwnerId,
         inviteCode: String(d.inviteCode || ''),
-        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Matriz'],
+        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Loja Principal'],
       });
+      syncClaimsScope();
     },
     callbacks.onError
   );
@@ -699,7 +771,10 @@ export function subscribeTeamWorkspace(
           ...(allowedStores && allowedStores.length > 0 ? { allowedStores } : {}),
         };
       });
+      latestMembers = members;
+      hasMembersSnap = true;
       callbacks.onMembers(members);
+      syncClaimsScope();
     },
     callbacks.onError
   );
@@ -708,16 +783,6 @@ export function subscribeTeamWorkspace(
     query(collection(db, 'teams', safeTeamId, 'brands'), filter, limit(200)),
     (snap) => {
       callbacks.onBrands(snap.docs.map((d) => mapDocToBrand(d.id, d.data())));
-    },
-    callbacks.onError
-  );
-
-  const unsubClaims = onSnapshot(
-    query(collection(db, 'teams', safeTeamId, 'claims'), filter, limit(300)),
-    (snap) => {
-      latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
-      hasClaimsSnap = true;
-      emitClaims();
     },
     callbacks.onError
   );
@@ -743,7 +808,7 @@ export function subscribeTeamWorkspace(
     unsubTeam();
     unsubMembers();
     unsubBrands();
-    unsubClaims();
+    if (unsubClaims) unsubClaims();
     unsubAttachments();
     unsubUsages();
   };
@@ -1321,7 +1386,7 @@ export async function createTeamWorkspace(
   const teamId = `team_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const cleanName = clampNonEmptyStr(teamName, 80, 'Equipe da Loja');
   const inviteCode = generateInviteCode();
-  const teamStores = clampStores(migrateCurrent?.stores || profile.stores || ['Matriz']);
+  const teamStores = clampStores(migrateCurrent?.stores || profile.stores || ['Loja Principal']);
 
   // 1. Create team root document first so subsequent member/invite rules can verify ownership via get()
   try {
@@ -1479,7 +1544,7 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
         name: String(d.name || 'Equipe da Loja'),
         ownerId: String(d.ownerId || ''),
         inviteCode: String(d.inviteCode || ''),
-        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Matriz'],
+        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Loja Principal'],
       },
       members: membersSnap.docs.map((m) => {
         const raw = m.data();

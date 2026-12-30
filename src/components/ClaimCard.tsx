@@ -117,7 +117,7 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
               {claim.protocol}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="truncate">{claim.storeName || 'Matriz'}</span>
+            <span className="truncate">{claim.storeName || 'Loja Principal'}</span>
             {claim.setaCode && (
               <>
                 <span aria-hidden="true">·</span>

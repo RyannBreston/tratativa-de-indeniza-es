@@ -391,7 +391,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         const isApprovedOrPaid =
           c.status === 'Aprovada' || c.status === 'Paga / Creditada';
         const hasNfd = Boolean(c.nfdFile) || Boolean(c.nfdNumber);
-        const storeName = c.storeName || 'Matriz';
+        const storeName = c.storeName || 'Loja Principal';
         const lotCount = getClaimLotAlertCount(c, skuMap);
 
         const matchesSearch =
@@ -1410,7 +1410,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                               </span>
                             </div>
                             <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                              {c.storeName || 'Matriz'}
+                              {c.storeName || 'Loja Principal'}
                             </span>
                           </div>
                           <div>

@@ -89,7 +89,7 @@ export async function loadAppState(uid?: string): Promise<AppPersistedState> {
   const fallback: AppPersistedState = {
     brands: [],
     claims: [],
-    stores: ['Matriz'],
+    stores: ['Loja Principal'],
     creditUsages: [],
     theme: 'light',
     devProfile: { ...DEFAULT_DEV_PROFILE },
@@ -112,7 +112,7 @@ export async function loadAppState(uid?: string): Promise<AppPersistedState> {
         return {
           brands: Array.isArray(saved.brands) ? saved.brands : [],
           claims: Array.isArray(saved.claims) ? saved.claims : [],
-          stores: Array.isArray(saved.stores) && saved.stores.length > 0 ? saved.stores : ['Matriz'],
+          stores: Array.isArray(saved.stores) && saved.stores.length > 0 ? saved.stores : ['Loja Principal'],
           creditUsages: Array.isArray(saved.creditUsages) ? saved.creditUsages : [],
           theme: saved.theme === 'dark' ? 'dark' : 'light',
           devProfile: normalizeDevProfile(saved.devProfile),
@@ -131,7 +131,7 @@ export async function loadAppState(uid?: string): Promise<AppPersistedState> {
       return {
         brands: Array.isArray(parsed.brands) ? parsed.brands : [],
         claims: Array.isArray(parsed.claims) ? parsed.claims : [],
-        stores: Array.isArray(parsed.stores) && parsed.stores.length > 0 ? parsed.stores : ['Matriz'],
+        stores: Array.isArray(parsed.stores) && parsed.stores.length > 0 ? parsed.stores : ['Loja Principal'],
         creditUsages: Array.isArray(parsed.creditUsages) ? parsed.creditUsages : [],
         theme: parsed.theme === 'dark' ? 'dark' : 'light',
         devProfile: normalizeDevProfile(parsed.devProfile),
@@ -617,7 +617,7 @@ export function buildClaimWhatsAppMessage(claim: Claim, brand: Brand): string {
     `Olá, equipe *${brand.name}*! Tudo bem?\n` +
     `Gostaria de acompanhar a tratativa de indenização de calçado:\n\n` +
     `• Protocolo: *${claim.protocol}*${setaTxt}\n` +
-    `• Loja: *${claim.storeName || 'Matriz'}*\n` +
+    `• Loja: *${claim.storeName || 'Loja Principal'}*\n` +
     `• Modelo: *${claim.product}*${sizeTxt}\n` +
     `• Quantidade: *${pairsTxt}* | Valor: *${formatCurrency(claim.value)}*\n` +
     `• Defeito: ${claim.reason}${nfeTxt}${nfdTxt}\n` +
@@ -630,7 +630,7 @@ export function buildSetaFiscalMirrorText(claim: Claim, brand: Brand): string {
   const unitVal = claim.unitValue || claim.value / (claim.pairsCount || 1);
   return [
     `=== ESPELHO FISCAL NFD (SISTEMA SETA) ===`,
-    `Loja/Filial: ${claim.storeName || 'Matriz'}`,
+    `Loja/Filial: ${claim.storeName || 'Loja Principal'}`,
     `Fabricante: ${brand.name} | CNPJ: ${brand.cnpj || 'Não cadastrado'} | Cód. Fornecedor SETA: ${brand.setaCode || '—'}`,
     `Protocolo Indenização: ${claim.protocol}`,
     `Código Item SETA: ${claim.setaCode || '—'}`,
@@ -647,7 +647,7 @@ export function buildSetaFiscalMirrorText(claim: Claim, brand: Brand): string {
 export function buildClaimSummaryText(claim: Claim, brand: Brand): string {
   return (
     `TRATATIVA DE INDENIZAÇÃO — ${claim.protocol}\n` +
-    `Loja: ${claim.storeName || 'Matriz'} | Solicitante: ${claim.requester || '—'}\n` +
+    `Loja: ${claim.storeName || 'Loja Principal'} | Solicitante: ${claim.requester || '—'}\n` +
     `Fabricante: ${brand.name} | CNPJ: ${brand.cnpj || '—'} | Cód. Forn. SETA: ${brand.setaCode || '—'}\n` +
     `Código Item SETA: ${claim.setaCode || '—'}\n` +
     `Calçado: ${claim.product} ${claim.shoeSize ? '(Grade: ' + claim.shoeSize + ')' : ''}\n` +
@@ -683,7 +683,7 @@ export function buildBoxLabelHtml(claim: Claim, brand: Brand): string {
         </div>
         <div style="text-align:right;">
           <div style="font-size:10px; font-weight:700;">LOJA / FILIAL</div>
-          <div style="font-size:13px; font-weight:800;">${escapeHtml(claim.storeName || 'Matriz')}</div>
+          <div style="font-size:13px; font-weight:800;">${escapeHtml(claim.storeName || 'Loja Principal')}</div>
         </div>
       </div>
       <div style="background:#f1f5f9; border:1.5px solid #0f172a; border-radius:8px; padding:8px 12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
@@ -722,7 +722,7 @@ export function buildDossierHtml(claim: Claim, brand: Brand): string {
         <div>
           <div style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:1.2px; color:#0284c7;">DOSSIÊ TÉCNICO DE INDENIZAÇÃO DE CALÇADOS</div>
           <h1 style="font-size:22px; font-weight:900; margin:4px 0;">Protocolo ${escapeHtml(claim.protocol)}</h1>
-          <div style="font-size:12px; color:#475569;">Loja/Filial: <strong>${escapeHtml(claim.storeName || 'Matriz')}</strong> • Data: <strong>${formatDateBR(claim.date)}</strong> • Solicitante: <strong>${escapeHtml(claim.requester || '—')}</strong></div>
+          <div style="font-size:12px; color:#475569;">Loja/Filial: <strong>${escapeHtml(claim.storeName || 'Loja Principal')}</strong> • Data: <strong>${formatDateBR(claim.date)}</strong> • Solicitante: <strong>${escapeHtml(claim.requester || '—')}</strong></div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:#475569;">Status</div>
@@ -784,7 +784,7 @@ export function buildWarrantyReceiptHtml(claim: Claim, brand: Brand): string {
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1.5px solid #0f172a; padding-bottom:8px; margin-bottom:10px;">
         <div>
           <div style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:#0284c7;">PROTOCOLO DE ATENDIMENTO DE GARANTIA (CDC)</div>
-          <div style="font-size:17px; font-weight:900;">${escapeHtml(claim.storeName || 'Matriz')} — Protocolo ${escapeHtml(claim.protocol)}</div>
+          <div style="font-size:17px; font-weight:900;">${escapeHtml(claim.storeName || 'Loja Principal')} — Protocolo ${escapeHtml(claim.protocol)}</div>
         </div>
         <div style="text-align:right;">
           <span style="display:inline-block; padding:3px 10px; border:1.5px solid #0f172a; border-radius:999px; font-size:10px; font-weight:800; text-transform:uppercase;">${viaLabel}</span>
@@ -853,7 +853,7 @@ export function buildPickupManifestHtml(params: {
       return `
         <tr>
           <td style="border:1px solid #cbd5e1; padding:6px 8px;">${idx + 1}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:700;">${escapeHtml(c.protocol)}<br><span style="font-size:10px; color:#475569;">${escapeHtml(c.storeName || 'Matriz')}</span></td>
+          <td style="border:1px solid #cbd5e1; padding:6px 8px; font-weight:700;">${escapeHtml(c.protocol)}<br><span style="font-size:10px; color:#475569;">${escapeHtml(c.storeName || 'Loja Principal')}</span></td>
           <td style="border:1px solid #cbd5e1; padding:6px 8px; font-family:monospace; font-weight:700;">${escapeHtml(c.setaCode || '—')}</td>
           <td style="border:1px solid #cbd5e1; padding:6px 8px;"><strong>${escapeHtml(brand.name)}</strong><br><span style="font-size:10px;">${escapeHtml(c.product)}</span></td>
           <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center; font-weight:700;">${c.pairsCount || 1}</td>

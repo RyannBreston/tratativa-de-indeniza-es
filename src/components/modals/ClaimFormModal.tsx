@@ -87,7 +87,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   );
   const [originType, setOriginType] = useState<ClaimOriginType>('Estoque / Loja');
   const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
-  const [storeName, setStoreName] = useState(selectableStores[0] || 'Matriz');
+  const [storeName, setStoreName] = useState(selectableStores[0] || 'Loja Principal');
   const [requester, setRequester] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -138,7 +138,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     setDefectQuery('');
     if (editingClaim) {
       setOriginType(editingClaim.originType || 'Estoque / Loja');
-      setStoreName(editingClaim.storeName || stores[0] || 'Matriz');
+      setStoreName(editingClaim.storeName || stores[0] || 'Loja Principal');
       setRequester(editingClaim.requester || '');
       setCustomerName(editingClaim.customerName || '');
       setCustomerPhone(editingClaim.customerPhone || '');
@@ -173,7 +173,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       const dupStore =
         duplicateDraft.storeName && selectableStores.includes(duplicateDraft.storeName)
           ? duplicateDraft.storeName
-          : selectableStores[0] || 'Matriz';
+          : selectableStores[0] || 'Loja Principal';
       setStoreName(dupStore);
       setRequester(duplicateDraft.requester || '');
       setCustomerName('');
@@ -203,7 +203,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setPhotos([]);
     } else {
       setOriginType('Estoque / Loja');
-      setStoreName(selectableStores[0] || 'Matriz');
+      setStoreName(selectableStores[0] || 'Loja Principal');
       setRequester('');
       setCustomerName('');
       setCustomerPhone('');

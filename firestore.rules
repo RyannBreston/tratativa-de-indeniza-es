@@ -830,8 +830,17 @@ service cloud.firestore {
       }
 
       match /claims/{claimId} {
-        allow get: if isValidId(teamId) && isValidId(claimId) && (isTeamMember(teamId) || isAdmin());
-        allow list: if isValidId(teamId) && ((isTeamMember(teamId) && resource.data.teamId == teamId) || isAdmin());
+        allow get: if isValidId(teamId) && isValidId(claimId) && (
+          isTeamOwner(teamId) ||
+          isTeamAdmin(teamId) ||
+          isAdmin() ||
+          (isTeamMember(teamId) && canEditTeamStore(teamId, existing().get('storeName', 'Loja Principal')))
+        );
+        allow list: if isValidId(teamId) && (
+          isAdmin() ||
+          ((isTeamOwner(teamId) || isTeamAdmin(teamId)) && resource.data.teamId == teamId) ||
+          (isTeamMember(teamId) && resource.data.teamId == teamId && canEditTeamStore(teamId, resource.data.storeName))
+        );
 
         allow create: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
@@ -848,8 +857,8 @@ service cloud.firestore {
         allow update: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
           (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
-          canEditTeamStore(teamId, existing().get('storeName', 'Matriz')) &&
-          canEditTeamStore(teamId, incoming().get('storeName', 'Matriz')) &&
+          canEditTeamStore(teamId, existing().get('storeName', 'Loja Principal')) &&
+          canEditTeamStore(teamId, incoming().get('storeName', 'Loja Principal')) &&
           (
             isValidQuickClaimPatch(incoming(), existing()) ||
             (

@@ -10,7 +10,7 @@ export interface RegistrationMeta {
 
 const DRAFT_STORAGE_KEY = 'ti_pending_reg_draft_v1';
 
-export function normalizeStoreList(rawStores: string[], fallbackPrimary = 'Matriz'): {
+export function normalizeStoreList(rawStores: string[], fallbackPrimary = 'Loja Principal'): {
   storeName: string;
   stores: string[];
 } {
@@ -25,7 +25,7 @@ export function normalizeStoreList(rawStores: string[], fallbackPrimary = 'Matri
     cleaned.push(trimmed);
     if (cleaned.length >= 30) break;
   }
-  const safeFallback = String(fallbackPrimary || '').trim().slice(0, 80) || 'Matriz';
+  const safeFallback = String(fallbackPrimary || '').trim().slice(0, 80) || 'Loja Principal';
   if (cleaned.length === 0) {
     return { storeName: safeFallback, stores: [safeFallback] };
   }
@@ -66,10 +66,10 @@ export function loadPendingRegistrationDraft(
       ? parsed.stores.map((s) => String(s))
       : parsed.storeName
         ? [String(parsed.storeName)]
-        : ['Matriz'];
+        : ['Loja Principal'];
     const { storeName, stores } = normalizeStoreList(
       rawStores,
-      typeof parsed.storeName === 'string' ? parsed.storeName : 'Matriz'
+      typeof parsed.storeName === 'string' ? parsed.storeName : 'Loja Principal'
     );
 
     return {

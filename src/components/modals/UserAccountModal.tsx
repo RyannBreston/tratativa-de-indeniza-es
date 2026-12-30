@@ -235,7 +235,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     const clean = new Set(stores.filter(Boolean));
     if (userProfile.storeName) clean.add(userProfile.storeName);
     if (storeName) clean.add(storeName);
-    if (clean.size === 0) clean.add('Matriz');
+    if (clean.size === 0) clean.add('Loja Principal');
     return Array.from(clean);
   }, [stores, userProfile.storeName, storeName]);
 
@@ -416,7 +416,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     try {
       await onSaveProfile({
         displayName: displayName.trim() || userProfile.displayName,
-        storeName: storeName.trim() || 'Matriz',
+        storeName: storeName.trim() || 'Loja Principal',
         roleTitle: roleTitle.trim() || 'Operador de Indenizações',
       });
       setProfileSavedNotice(true);
@@ -1275,11 +1275,11 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                         : [];
                       const isRestricted = m.role === 'member' && memberStores.length > 0;
                       const storeBadgeLabel =
-                        m.role !== 'member'
+                        !canManageTeamPasswords || m.role !== 'member'
                           ? ''
                           : isRestricted
-                          ? `Edita: ${memberStores.join(', ')}`
-                          : 'Edita: todas as lojas';
+                          ? `Acesso exclusivo: ${memberStores.join(', ')}`
+                          : 'Acesso: todas as lojas';
                       const canToggleRole =
                         isTeamOwner &&
                         Boolean(onUpdateMemberRole) &&
@@ -1328,7 +1328,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                   {m.email} · {memberRoleLabel}
                                 </p>
-                                {storeBadgeLabel && (
+                                {canManageTeamPasswords && storeBadgeLabel && (
                                   <p
                                     className={`text-[10px] font-medium truncate mt-0.5 ${
                                       isRestricted
@@ -1441,7 +1441,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                           {canConfigureStores && isStoresExpanded && onUpdateMemberStores && (
                             <div className="pt-2 border-t border-slate-300/30 dark:border-white/10 space-y-1.5">
                               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                                O membro vê todas as tratativas, mas só pode criar/editar nas lojas marcadas abaixo (nenhuma marcada = todas liberadas).
+                                O membro vê e edita apenas as lojas marcadas abaixo. Somente o proprietário/DEV tem acesso a todas as lojas.
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button

@@ -49,7 +49,7 @@ export const StoreComparisonCard: React.FC<StoreComparisonCardProps> = ({
     }
 
     for (const c of claims) {
-      const key = (c.storeName || 'Matriz').trim() || 'Matriz';
+      const key = (c.storeName || 'Loja Principal').trim() || 'Loja Principal';
       let row = map.get(key);
       if (!row) {
         row = {
