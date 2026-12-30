@@ -651,10 +651,6 @@ service cloud.firestore {
           (
             existing().ownerId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'stores', 'updatedAt'])
-          ) ||
-          (
-            isTeamMember(teamId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['stores', 'updatedAt'])
           )
         );
 

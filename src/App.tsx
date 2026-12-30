@@ -818,6 +818,15 @@ export default function App() {
     );
   }, [teamInfo, teamMembers, firebaseUser]);
 
+  const isWorkspaceOwner = useMemo(() => {
+    if (!teamInfo) return true;
+    if (!firebaseUser) return false;
+    return (
+      teamInfo.ownerId === firebaseUser.uid ||
+      firebaseUser.email?.toLowerCase() === 'supermodadiasdavila@gmail.com'
+    );
+  }, [teamInfo, firebaseUser]);
+
   const currentMemberAllowedStores = useMemo<string[] | null>(() => {
     if (!teamInfo || canDeleteClaimsDirectly || !firebaseUser) return null;
     const selfMember = teamMembers.find((m) => m.uid === firebaseUser.uid);
@@ -1956,6 +1965,10 @@ export default function App() {
   };
 
   const handleAddStore = (name: string) => {
+    if (!isWorkspaceOwner) {
+      showToast('Somente o administrador proprietário pode adicionar lojas da equipe.', 'warning');
+      return;
+    }
     if (stores.some((s) => s.toLowerCase() === name.toLowerCase())) {
       showToast('Esta loja/filial já está cadastrada.', 'warning');
       return;
@@ -1966,7 +1979,73 @@ export default function App() {
     showToast(`Loja "${name}" adicionada!`, 'success');
   };
 
+  const handleRenameStore = (oldName: string, newName: string) => {
+    if (!isWorkspaceOwner) {
+      showToast('Somente o administrador proprietário pode renomear lojas.', 'warning');
+      return;
+    }
+    const cleanNew = newName.trim().slice(0, 80);
+    if (!cleanNew || cleanNew === oldName) return;
+    if (
+      stores.some(
+        (s) => s.toLowerCase() === cleanNew.toLowerCase() && s !== oldName
+      )
+    ) {
+      showToast('Já existe uma loja/filial com este nome.', 'warning');
+      return;
+    }
+    const exists = stores.includes(oldName);
+    const nextStores = exists
+      ? stores.map((s) => (s === oldName ? cleanNew : s))
+      : [...stores, cleanNew];
+    setStores(nextStores);
+    persistWorkspaceStores(nextStores);
+
+    if (userProfile.storeName === oldName) {
+      setUserProfile((prev) => ({ ...prev, storeName: cleanNew }));
+      if (firebaseUser?.uid) {
+        void updateUserProfileInCloud(firebaseUser.uid, { storeName: cleanNew }).catch((err) =>
+          syncErrorToast('Atualizar loja padrão do perfil', err)
+        );
+      }
+    }
+
+    if (teamInfo && userProfile.activeTeamId) {
+      const affectedMembers = teamMembers.filter(
+        (m) => Array.isArray(m.allowedStores) && m.allowedStores.includes(oldName)
+      );
+      if (affectedMembers.length > 0) {
+        setTeamMembers((prev) =>
+          prev.map((m) =>
+            Array.isArray(m.allowedStores) && m.allowedStores.includes(oldName)
+              ? {
+                  ...m,
+                  allowedStores: m.allowedStores.map((s) =>
+                    s === oldName ? cleanNew : s
+                  ),
+                }
+              : m
+          )
+        );
+        affectedMembers.forEach((m) => {
+          const nextAllowed = (m.allowedStores || []).map((s) =>
+            s === oldName ? cleanNew : s
+          );
+          void updateTeamMemberStoresInCloud(teamInfo.id, m.uid, nextAllowed).catch(() => {
+            // Best-effort sync
+          });
+        });
+      }
+    }
+
+    showToast(`Loja "${oldName}" renomeada para "${cleanNew}"!`, 'success');
+  };
+
   const handleRemoveStore = (name: string) => {
+    if (!isWorkspaceOwner) {
+      showToast('Somente o administrador proprietário pode remover lojas da equipe.', 'warning');
+      return;
+    }
     const filtered = stores.filter((s) => s !== name);
     const nextStores = filtered.length > 0 ? filtered : ['Matriz'];
     setStores(nextStores);
@@ -2814,8 +2893,10 @@ export default function App() {
       <StoresModal
         isOpen={isStoresModalOpen}
         stores={stores}
+        canManageStores={isWorkspaceOwner}
         onClose={() => setIsStoresModalOpen(false)}
         onAddStore={handleAddStore}
+        onRenameStore={handleRenameStore}
         onRemoveStore={handleRemoveStore}
       />
 
@@ -2896,6 +2977,8 @@ export default function App() {
         onRegenerateInviteCode={handleRegenerateInviteCode}
         onUpdateMemberRole={handleUpdateTeamMemberRole}
         onUpdateMemberStores={handleUpdateTeamMemberStores}
+        canRenameStore={isWorkspaceOwner}
+        onRenameStore={handleRenameStore}
         onRemoveTeamMember={handleRemoveTeamMember}
         onLeaveTeamWithCode={handleLeaveTeamWithCode}
         onSwitchToPersonal={handleSwitchToPersonal}

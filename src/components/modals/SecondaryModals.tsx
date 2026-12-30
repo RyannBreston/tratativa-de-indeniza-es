@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Truck, CreditCard, Copy, MessageCircle, X } from 'lucide-react';
+import { AlertTriangle, Check, Lock, Pencil, Truck, CreditCard, Copy, MessageCircle, X } from 'lucide-react';
 import type { Brand, Claim, CreditUsage } from '../../types/indemnity';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { SafeImage } from '../SafeImage';
@@ -114,19 +114,41 @@ export const ResetConfirmModal: React.FC<{
 export const StoresModal: React.FC<{
   isOpen: boolean;
   stores: string[];
+  canManageStores?: boolean;
   onClose: () => void;
   onAddStore: (name: string) => void;
+  onRenameStore?: (oldName: string, newName: string) => void;
   onRemoveStore: (name: string) => void;
-}> = ({ isOpen, stores, onClose, onAddStore, onRemoveStore }) => {
+}> = ({
+  isOpen,
+  stores,
+  canManageStores = true,
+  onClose,
+  onAddStore,
+  onRenameStore,
+  onRemoveStore,
+}) => {
   const [newName, setNewName] = useState('');
+  const [editingStore, setEditingStore] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState('');
   const dialogRef = useModalA11y<HTMLDivElement>(isOpen);
   if (!isOpen) return null;
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!canManageStores || !newName.trim()) return;
     onAddStore(newName.trim());
     setNewName('');
+  };
+
+  const commitRename = (oldName: string) => {
+    const clean = editingDraft.trim().slice(0, 80);
+    if (!clean || clean === oldName) {
+      setEditingStore(null);
+      return;
+    }
+    onRenameStore?.(oldName, clean);
+    setEditingStore(null);
   };
 
   return (
@@ -160,42 +182,114 @@ export const StoresModal: React.FC<{
           </button>
         </div>
 
-        <form onSubmit={handleAdd} className="flex items-center gap-2">
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Ex: Filial Shopping Centro"
-            className="glass-input flex-1 px-3.5 py-2 text-xs sm:text-sm"
-          />
-          <button
-            type="submit"
-            className="apple-btn-primary px-4 py-2 text-xs font-semibold"
-          >
-            Adicionar
-          </button>
-        </form>
+        {canManageStores ? (
+          <form onSubmit={handleAdd} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={newName}
+              maxLength={80}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Ex: Filial Shopping Centro"
+              className="glass-input flex-1 px-3.5 py-2 text-xs sm:text-sm"
+            />
+            <button
+              type="submit"
+              className="apple-btn-primary px-4 py-2 text-xs font-semibold"
+            >
+              Adicionar
+            </button>
+          </form>
+        ) : (
+          <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-center gap-2">
+            <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span>
+              Somente o administrador proprietário pode adicionar, renomear ou remover lojas da equipe.
+            </span>
+          </div>
+        )}
 
         <div className="space-y-2 max-h-60 overflow-y-auto">
-          {stores.map((st, idx) => (
-            <div
-              key={st}
-              className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/60 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 text-xs"
-            >
-              <span className="font-semibold">{st}</span>
-              {idx > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => onRemoveStore(st)}
-                  className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
-                >
-                  Remover
-                </button>
-              ) : (
-                <span className="text-[10px] text-slate-400 font-bold">Padrão</span>
-              )}
-            </div>
-          ))}
+          {stores.map((st, idx) => {
+            const isEditingThis = editingStore === st;
+            return (
+              <div
+                key={st}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/60 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 text-xs"
+              >
+                {isEditingThis && canManageStores ? (
+                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={80}
+                      value={editingDraft}
+                      onChange={(e) => setEditingDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitRename(st);
+                        } else if (e.key === 'Escape') {
+                          setEditingStore(null);
+                        }
+                      }}
+                      className="glass-input flex-1 min-w-0 px-2.5 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => commitRename(st)}
+                      title="Salvar nome"
+                      aria-label="Salvar nome"
+                      className="apple-btn-primary p-1.5 shrink-0"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingStore(null)}
+                      title="Cancelar"
+                      aria-label="Cancelar"
+                      className="apple-btn-secondary p-1.5 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span className="font-semibold truncate">{st}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {canManageStores && onRenameStore && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStore(st);
+                            setEditingDraft(st);
+                          }}
+                          title={`Renomear ${st}`}
+                          className="text-sky-600 dark:text-sky-400 hover:underline font-semibold inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Editar</span>
+                        </button>
+                      )}
+                      {idx > 0 ? (
+                        canManageStores && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveStore(st)}
+                            className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                          >
+                            Remover
+                          </button>
+                        )
+                      ) : (
+                        <span className="text-[10px] text-slate-400 font-bold">Padrão</span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex justify-end pt-2 border-t border-slate-300/40 dark:border-white/10">

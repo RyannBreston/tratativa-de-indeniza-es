@@ -10,6 +10,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Pencil,
   PlusCircle,
   RefreshCw,
   RotateCcw,
@@ -136,6 +137,8 @@ interface UserAccountModalProps {
   onRegenerateInviteCode: () => Promise<void>;
   onUpdateMemberRole?: (memberUid: string, role: 'admin' | 'member') => Promise<void>;
   onUpdateMemberStores?: (memberUid: string, allowedStores: string[]) => Promise<void>;
+  canRenameStore?: boolean;
+  onRenameStore?: (oldName: string, newName: string) => Promise<void> | void;
   onRemoveTeamMember: (memberUid: string) => Promise<void>;
   onLeaveTeamWithCode?: (authCode: string) => Promise<void>;
   onSwitchToPersonal: () => Promise<void>;
@@ -160,6 +163,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   onRegenerateInviteCode,
   onUpdateMemberRole,
   onUpdateMemberStores,
+  canRenameStore = true,
+  onRenameStore,
   onRemoveTeamMember,
   onLeaveTeamWithCode,
   onSwitchToPersonal,
@@ -199,6 +204,10 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   const [showLeaveForm, setShowLeaveForm] = useState(false);
   const [leaveCodeInput, setLeaveCodeInput] = useState('');
   const [expandedStoresMemberUid, setExpandedStoresMemberUid] = useState<string | null>(null);
+  const [isRenamingStore, setIsRenamingStore] = useState(false);
+  const [renameStoreDraft, setRenameStoreDraft] = useState('');
+  const [renameStoreError, setRenameStoreError] = useState<string | null>(null);
+  const [renameStoreBusy, setRenameStoreBusy] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -217,6 +226,9 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setPasswordSuccess(null);
     setShowLeaveForm(false);
     setLeaveCodeInput('');
+    setIsRenamingStore(false);
+    setRenameStoreDraft('');
+    setRenameStoreError(null);
   }, [isOpen, userProfile]);
 
   const storeOptions = useMemo(() => {
@@ -704,24 +716,189 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Loja / Unidade Padrão</label>
-                  <div className="relative">
-                    <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <select
-                      value={storeOptions.includes(storeName) ? storeName : storeOptions[0]}
-                      onChange={(e) => {
-                        setStoreName(e.target.value);
-                        setProfileSavedNotice(false);
-                      }}
-                      className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
-                    >
-                      {storeOptions.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold">Loja / Unidade Padrão</label>
+                    {canRenameStore && onRenameStore ? (
+                      !isRenamingStore && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const currentStore = storeOptions.includes(storeName)
+                              ? storeName
+                              : storeOptions[0];
+                            setRenameStoreDraft(currentStore);
+                            setRenameStoreError(null);
+                            setIsRenamingStore(true);
+                          }}
+                          title="Renomear esta loja / unidade"
+                          className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Editar nome</span>
+                        </button>
+                      )
+                    ) : (
+                      <span
+                        title="Somente o administrador proprietário pode renomear lojas"
+                        className="text-[10px] font-medium text-slate-400 dark:text-slate-500 inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>Só proprietário</span>
+                      </span>
+                    )}
                   </div>
+
+                  {isRenamingStore && canRenameStore && onRenameStore ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1 min-w-0">
+                          <Store className="w-4 h-4 text-sky-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            autoFocus
+                            maxLength={80}
+                            value={renameStoreDraft}
+                            onChange={(e) => {
+                              setRenameStoreDraft(e.target.value);
+                              setRenameStoreError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setIsRenamingStore(false);
+                                setRenameStoreError(null);
+                              } else if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const currentStore = storeOptions.includes(storeName)
+                                  ? storeName
+                                  : storeOptions[0];
+                                const next = renameStoreDraft.trim().slice(0, 80);
+                                if (!next) {
+                                  setRenameStoreError('Informe o novo nome da loja.');
+                                  return;
+                                }
+                                if (next === currentStore) {
+                                  setIsRenamingStore(false);
+                                  return;
+                                }
+                                if (
+                                  storeOptions.some(
+                                    (s) =>
+                                      s.toLowerCase() === next.toLowerCase() &&
+                                      s !== currentStore
+                                  )
+                                ) {
+                                  setRenameStoreError('Já existe uma loja com este nome.');
+                                  return;
+                                }
+                                setRenameStoreBusy(true);
+                                void Promise.resolve(onRenameStore(currentStore, next))
+                                  .then(() => {
+                                    setStoreName(next);
+                                    setIsRenamingStore(false);
+                                    setRenameStoreError(null);
+                                  })
+                                  .catch((err) => {
+                                    setRenameStoreError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Não foi possível renomear a loja.'
+                                    );
+                                  })
+                                  .finally(() => setRenameStoreBusy(false));
+                              }
+                            }}
+                            placeholder="Novo nome da loja"
+                            className="glass-input w-full pl-9 pr-2.5 py-2 text-xs sm:text-sm"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={renameStoreBusy}
+                          aria-label="Salvar novo nome da loja"
+                          title="Salvar novo nome"
+                          onClick={() => {
+                            const currentStore = storeOptions.includes(storeName)
+                              ? storeName
+                              : storeOptions[0];
+                            const next = renameStoreDraft.trim().slice(0, 80);
+                            if (!next) {
+                              setRenameStoreError('Informe o novo nome da loja.');
+                              return;
+                            }
+                            if (next === currentStore) {
+                              setIsRenamingStore(false);
+                              return;
+                            }
+                            if (
+                              storeOptions.some(
+                                (s) =>
+                                  s.toLowerCase() === next.toLowerCase() &&
+                                  s !== currentStore
+                              )
+                            ) {
+                              setRenameStoreError('Já existe uma loja com este nome.');
+                              return;
+                            }
+                            setRenameStoreBusy(true);
+                            void Promise.resolve(onRenameStore(currentStore, next))
+                              .then(() => {
+                                setStoreName(next);
+                                setIsRenamingStore(false);
+                                setRenameStoreError(null);
+                              })
+                              .catch((err) => {
+                                setRenameStoreError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Não foi possível renomear a loja.'
+                                );
+                              })
+                              .finally(() => setRenameStoreBusy(false));
+                          }}
+                          className="apple-btn-primary p-2 text-xs shrink-0 disabled:opacity-50"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={renameStoreBusy}
+                          aria-label="Cancelar edição do nome da loja"
+                          title="Cancelar"
+                          onClick={() => {
+                            setIsRenamingStore(false);
+                            setRenameStoreError(null);
+                          }}
+                          className="apple-btn-secondary p-2 text-xs shrink-0 disabled:opacity-50"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      {renameStoreError && (
+                        <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                          {renameStoreError}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="relative">
+                      <Store className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={storeOptions.includes(storeName) ? storeName : storeOptions[0]}
+                        onChange={(e) => {
+                          setStoreName(e.target.value);
+                          setProfileSavedNotice(false);
+                        }}
+                        className="glass-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm"
+                      >
+                        {storeOptions.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Função / Cargo</label>
