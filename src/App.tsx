@@ -56,11 +56,13 @@ import {
   deleteBrandFromCloud,
   deleteClaimFromCloud,
   deleteCreditUsageFromCloud,
+  findOwnedTeamId,
   joinTeamByInviteCode,
   leaveTeamWithAuthCode,
   loadOrCreateUserProfile,
   loadTeamInfoAndMembers,
   loadWorkspaceFromCloud,
+  migrateClaimsStoreNameInCloud,
   regenerateTeamInviteCode,
   removeTeamMember,
   saveBrandsBatchToCloud,
@@ -468,12 +470,12 @@ export default function App() {
         if (profile.activeTeamId) {
           const teamCheck = await loadTeamInfoAndMembers(profile.activeTeamId);
           if (!active) return;
-          if (!teamCheck.team) {
+          if (teamCheck.notFound) {
             resolvedProfile = { ...profile, activeTeamId: '' };
             void updateUserProfileInCloud(uid, { activeTeamId: '' }).catch(() => {
               // ignore cleanup failure
             });
-          } else {
+          } else if (teamCheck.team) {
             setTeamInfo(teamCheck.team);
             setTeamMembers(teamCheck.members);
           }
@@ -525,6 +527,19 @@ export default function App() {
                   : 'Suas lojas foram salvas no perfil pessoal.',
                 'warning'
               );
+            }
+          }
+        } else {
+          const ownedTeamId = await findOwnedTeamId(uid);
+          if (!active) return;
+          if (ownedTeamId) {
+            const teamCheck = await loadTeamInfoAndMembers(ownedTeamId);
+            if (!active) return;
+            if (teamCheck.team) {
+              resolvedProfile = { ...resolvedProfile, activeTeamId: ownedTeamId };
+              setTeamInfo(teamCheck.team);
+              setTeamMembers(teamCheck.members);
+              void updateUserProfileInCloud(uid, { activeTeamId: ownedTeamId }).catch(() => {});
             }
           }
         }
@@ -622,18 +637,12 @@ export default function App() {
       onError: (err) => {
         console.error('Erro na sincronização em tempo real da equipe:', err);
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions')) {
-          if (isInspecting) {
-            setInspectedTeamId(null);
-            setInspectedTeamName('');
-            showToast('Sem permissão para consultar esta equipe.', 'warning');
-          } else {
-            setTeamInfo(null);
-            setTeamMembers([]);
-            setUserProfile((prev) => ({ ...prev, activeTeamId: '' }));
-            void updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' }).catch(() => {});
-            showToast('Sem permissão para acessar esta equipe. Retornando ao espaço pessoal.', 'warning');
-          }
+        if (isInspecting && (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions'))) {
+          setInspectedTeamId(null);
+          setInspectedTeamName('');
+          showToast('Sem permissão para consultar esta equipe.', 'warning');
+        } else if (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions')) {
+          showToast('Oscilação de permissão na sincronização da equipe. Tente atualizar a página.', 'warning');
         }
         setIsLoaded(true);
         setIsSyncingCloud(false);
@@ -918,8 +927,12 @@ export default function App() {
 
   const editableStores = useMemo<string[] | undefined>(() => {
     if (!currentMemberAllowedStores) return undefined;
-    const allowedSet = new Set(currentMemberAllowedStores);
-    const matching = stores.filter((s) => allowedSet.has(s));
+    const allowedLower = new Set(
+      currentMemberAllowedStores.map((s) => (s.trim() || 'Loja Principal').toLowerCase())
+    );
+    const matching = stores.filter((s) =>
+      allowedLower.has((s.trim() || 'Loja Principal').toLowerCase())
+    );
     return matching.length > 0 ? matching : currentMemberAllowedStores;
   }, [currentMemberAllowedStores, stores]);
 
@@ -928,13 +941,57 @@ export default function App() {
     return editableStores || currentMemberAllowedStores;
   }, [currentMemberAllowedStores, editableStores, stores]);
 
+  useEffect(() => {
+    if (storeFilter === 'ALL') return;
+    const normFilter = storeFilter.trim().toLowerCase();
+    const stillVisible = visibleStores.some((s) => s.trim().toLowerCase() === normFilter);
+    if (!stillVisible) {
+      setStoreFilter('ALL');
+    }
+  }, [storeFilter, visibleStores]);
+
+  const migratedLegacyTeamClaimsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!isLoaded || !effectiveTeamId || !teamInfo || teamInfo.id !== effectiveTeamId || !isWorkspaceOwner || inspectedTeamId) return;
+    if (stores.length === 0 || claims.length === 0) return;
+    if (migratedLegacyTeamClaimsRef.current.has(effectiveTeamId)) return;
+
+    const activeLower = new Set(stores.map((s) => (s.trim() || 'Loja Principal').toLowerCase()));
+    const primaryStore = stores[0];
+    const orphanedClaims = claims.filter((c) => {
+      const norm = ((c.storeName || 'Loja Principal').trim() || 'Loja Principal').toLowerCase();
+      if (activeLower.has(norm)) return false;
+      return stores.length === 1 || norm === 'matriz' || norm === 'loja principal';
+    });
+
+    migratedLegacyTeamClaimsRef.current.add(effectiveTeamId);
+    if (orphanedClaims.length === 0) return;
+
+    const targetIds = orphanedClaims.map((c) => c.id);
+    const targetIdSet = new Set(targetIds);
+    setClaims((prev) =>
+      prev.map((c) => (targetIdSet.has(c.id) ? { ...c, storeName: primaryStore } : c))
+    );
+    if (workspaceTarget) {
+      void migrateClaimsStoreNameInCloud(workspaceTarget, targetIds, primaryStore).catch(() => {
+        // Best-effort one-time legacy storeName sync
+      });
+    }
+  }, [isLoaded, effectiveTeamId, teamInfo, isWorkspaceOwner, inspectedTeamId, stores, claims, workspaceTarget]);
+
   const canEditStoreName = useCallback(
     (storeName?: string) => {
       if (!currentMemberAllowedStores) return true;
-      const target = (storeName || 'Loja Principal').trim() || 'Loja Principal';
-      return currentMemberAllowedStores.includes(target);
+      const normalize = (v?: string) => ((v || 'Loja Principal').trim() || 'Loja Principal').toLowerCase();
+      const targetNorm = normalize(storeName);
+      const allowedLower = new Set(currentMemberAllowedStores.map(normalize));
+      if (allowedLower.has(targetNorm)) return true;
+      const activeLower = new Set(stores.map(normalize));
+      const primaryNorm = stores.length > 0 ? normalize(stores[0]) : '';
+      return Boolean(primaryNorm && allowedLower.has(primaryNorm) && !activeLower.has(targetNorm));
     },
-    [currentMemberAllowedStores]
+    [currentMemberAllowedStores, stores]
   );
 
   const canEditClaim = useCallback(
@@ -2095,18 +2152,39 @@ export default function App() {
       }
     }
 
+    const oldNorm = oldName.trim().toLowerCase();
+    const affectedClaims = claims.filter(
+      (c) => ((c.storeName || 'Loja Principal').trim() || 'Loja Principal').toLowerCase() === oldNorm
+    );
+    if (affectedClaims.length > 0) {
+      const affectedIdSet = new Set(affectedClaims.map((c) => c.id));
+      setClaims((prev) =>
+        prev.map((c) => (affectedIdSet.has(c.id) ? { ...c, storeName: cleanNew } : c))
+      );
+      if (workspaceTarget) {
+        void migrateClaimsStoreNameInCloud(
+          workspaceTarget,
+          affectedClaims.map((c) => c.id),
+          cleanNew
+        ).catch((err) => syncErrorToast('Atualizar loja nas tratativas', err));
+      }
+    }
+
     if (teamInfo && userProfile.activeTeamId) {
       const affectedMembers = teamMembers.filter(
-        (m) => Array.isArray(m.allowedStores) && m.allowedStores.includes(oldName)
+        (m) =>
+          Array.isArray(m.allowedStores) &&
+          m.allowedStores.some((s) => s.trim().toLowerCase() === oldNorm)
       );
       if (affectedMembers.length > 0) {
         setTeamMembers((prev) =>
           prev.map((m) =>
-            Array.isArray(m.allowedStores) && m.allowedStores.includes(oldName)
+            Array.isArray(m.allowedStores) &&
+            m.allowedStores.some((s) => s.trim().toLowerCase() === oldNorm)
               ? {
                   ...m,
                   allowedStores: m.allowedStores.map((s) =>
-                    s === oldName ? cleanNew : s
+                    s.trim().toLowerCase() === oldNorm ? cleanNew : s
                   ),
                 }
               : m
@@ -2114,7 +2192,7 @@ export default function App() {
         );
         affectedMembers.forEach((m) => {
           const nextAllowed = (m.allowedStores || []).map((s) =>
-            s === oldName ? cleanNew : s
+            s.trim().toLowerCase() === oldNorm ? cleanNew : s
           );
           void updateTeamMemberStoresInCloud(teamInfo.id, m.uid, nextAllowed).catch(() => {
             // Best-effort sync

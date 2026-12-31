@@ -831,15 +831,13 @@ service cloud.firestore {
 
       match /claims/{claimId} {
         allow get: if isValidId(teamId) && isValidId(claimId) && (
+          isTeamMember(teamId) ||
           isTeamOwner(teamId) ||
-          isTeamAdmin(teamId) ||
-          isAdmin() ||
-          (isTeamMember(teamId) && canEditTeamStore(teamId, existing().get('storeName', 'Loja Principal')))
+          isAdmin()
         );
         allow list: if isValidId(teamId) && (
-          isAdmin() ||
-          ((isTeamOwner(teamId) || isTeamAdmin(teamId)) && resource.data.teamId == teamId) ||
-          (isTeamMember(teamId) && resource.data.teamId == teamId && canEditTeamStore(teamId, resource.data.storeName))
+          ((isTeamMember(teamId) || isTeamOwner(teamId)) && resource.data.teamId == teamId) ||
+          isAdmin()
         );
 
         allow create: if isValidId(teamId) && isValidId(claimId) &&

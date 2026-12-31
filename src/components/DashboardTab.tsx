@@ -412,7 +412,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           (brand.name || '').toLowerCase().includes(q) ||
           (brand.cnpj || '').toLowerCase().includes(q);
 
-        const matchesStore = storeFilter === 'ALL' || storeName === storeFilter;
+        const matchesStore =
+          storeFilter === 'ALL' ||
+          storeName.trim().toLowerCase() === storeFilter.trim().toLowerCase();
         const matchesBrand = brandFilter === 'ALL' || c.brandId === brandFilter;
         const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
         const matchesPayment = paymentFilter === 'ALL' || payMethod === paymentFilter;

@@ -663,73 +663,92 @@ export function subscribeTeamWorkspace(
   let unsubClaims: Unsubscribe | null = null;
   let activeClaimsScopeKey: string | null = null;
   let latestTeamOwnerId = '';
+  let latestTeamStores: string[] = [];
+  let hasTeamSnap = false;
   let latestMembers: TeamMember[] = [];
   let hasMembersSnap = false;
-  let hasTeamSnap = false;
 
-  const emitClaims = () => {
-    if (!hasClaimsSnap) return;
-    callbacks.onClaims(hydrateClaimsWithAttachments(latestRawClaims, latestAttachments), latestAttachments);
-  };
+  const normalizeStore = (val: string | undefined | null): string =>
+    ((val || 'Loja Principal').trim() || 'Loja Principal').toLowerCase();
 
-  const attachClaimsSubscription = (allowedStores: string[] | null) => {
-    const scopeKey =
-      allowedStores && allowedStores.length > 0
-        ? `stores:${allowedStores.slice().sort().join('|')}`
-        : 'all';
-    if (activeClaimsScopeKey === scopeKey && unsubClaims) return;
-    activeClaimsScopeKey = scopeKey;
-    if (unsubClaims) {
-      unsubClaims();
-      unsubClaims = null;
-    }
-
-    const claimsQuery =
-      allowedStores && allowedStores.length > 0
-        ? query(
-            collection(db, 'teams', safeTeamId, 'claims'),
-            filter,
-            where('storeName', 'in', allowedStores.slice(0, 30)),
-            limit(300)
-          )
-        : query(collection(db, 'teams', safeTeamId, 'claims'), filter, limit(300));
-
-    unsubClaims = onSnapshot(
-      claimsQuery,
-      (snap) => {
-        latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
-        hasClaimsSnap = true;
-        emitClaims();
-      },
-      callbacks.onError
-    );
-  };
-
-  const syncClaimsScope = () => {
-    if (!viewerUid || isGlobalDevAdmin) {
-      attachClaimsSubscription(null);
-      return;
-    }
-    if (!hasMembersSnap || !hasTeamSnap) return;
-    if (latestTeamOwnerId && latestTeamOwnerId === viewerUid) {
-      attachClaimsSubscription(null);
-      return;
-    }
+  const getAllowedStoresForViewer = (): string[] | null => {
+    if (!viewerUid || isGlobalDevAdmin) return null;
+    if (latestTeamOwnerId && latestTeamOwnerId === viewerUid) return null;
+    if (!hasMembersSnap) return null;
     const selfMember = latestMembers.find((m) => m.uid === viewerUid);
-    if (!selfMember || selfMember.role === 'owner' || selfMember.role === 'admin') {
-      attachClaimsSubscription(null);
-      return;
-    }
+    if (!selfMember || selfMember.role === 'owner' || selfMember.role === 'admin') return null;
     const allowed = Array.isArray(selfMember.allowedStores)
       ? selfMember.allowedStores.map((s) => s.trim()).filter(Boolean)
       : [];
-    attachClaimsSubscription(allowed.length > 0 ? allowed : null);
+    return allowed.length > 0 ? allowed : null;
   };
 
-  // Start immediately for global DEV admin or when viewer isn't specified
-  if (!viewerUid || isGlobalDevAdmin) {
-    attachClaimsSubscription(null);
-  }
+  const emitClaims = () => {
+    if (!hasClaimsSnap) return;
+    const hydrated = hydrateClaimsWithAttachments(latestRawClaims, latestAttachments);
+    const allowedStores = getAllowedStoresForViewer();
+    if (allowedStores && allowedStores.length > 0) {
+      const allowedLower = new Set(allowedStores.map(normalizeStore));
+      const activeStoresNorm = latestTeamStores.map(normalizeStore);
+      const activeStoresLower = new Set(activeStoresNorm);
+      const coversAllActiveStores =
+        hasTeamSnap &&
+        activeStoresNorm.length > 0 &&
+        activeStoresNorm.every((s) => allowedLower.has(s));
+
+      if (coversAllActiveStores) {
+        callbacks.onClaims(hydrated, latestAttachments);
+        return;
+      }
+
+      const primaryStoreNorm = activeStoresNorm[0] || '';
+      const hasPrimaryAccess =
+        hasTeamSnap && primaryStoreNorm !== '' && allowedLower.has(primaryStoreNorm);
+
+      callbacks.onClaims(
+        hydrated.filter((c) => {
+          const claimStoreNorm = normalizeStore(c.storeName);
+          if (allowedLower.has(claimStoreNorm)) return true;
+          // Legacy/renamed store names (e.g. "Matriz" or "Loja Principal") remain visible
+          // to collaborators authorized on the team's primary store without leaking other active stores.
+          if (hasPrimaryAccess && !activeStoresLower.has(claimStoreNorm)) {
+            return true;
+          }
+          return false;
+        }),
+        latestAttachments
+      );
+      return;
+    }
+    callbacks.onClaims(hydrated, latestAttachments);
+  };
+
+  // Attach claims listener immediately with single-field teamId filter (reliable across all roles & indexes)
+  unsubClaims = onSnapshot(
+    query(collection(db, 'teams', safeTeamId, 'claims'), filter, limit(300)),
+    (snap) => {
+      latestRawClaims = snap.docs.map((d) => mapDocToClaim(d.id, d.data()));
+      hasClaimsSnap = true;
+      emitClaims();
+    },
+    callbacks.onError
+  );
+
+  const syncClaimsScope = () => {
+    if (!hasClaimsSnap) return;
+    const allowedStores = getAllowedStoresForViewer();
+    const teamKey = hasTeamSnap
+      ? latestTeamStores.map(normalizeStore).join('|')
+      : 'pending';
+    const scopeKey =
+      allowedStores && allowedStores.length > 0
+        ? `stores:${allowedStores.map(normalizeStore).sort().join('|')}::team:${teamKey}`
+        : `all::team:${teamKey}`;
+    if (activeClaimsScopeKey !== scopeKey) {
+      activeClaimsScopeKey = scopeKey;
+      emitClaims();
+    }
+  };
 
   const unsubTeam = onSnapshot(
     doc(db, 'teams', safeTeamId),
@@ -740,13 +759,18 @@ export function subscribeTeamWorkspace(
       }
       const d = snap.data();
       latestTeamOwnerId = String(d.ownerId || '');
+      const parsedStores =
+        Array.isArray(d.stores) && d.stores.length > 0
+          ? d.stores.map((s) => String(s).trim()).filter(Boolean)
+          : ['Loja Principal'];
+      latestTeamStores = parsedStores.length > 0 ? parsedStores : ['Loja Principal'];
       hasTeamSnap = true;
       callbacks.onTeamInfo({
         id: String(d.id || snap.id),
         name: String(d.name || 'Equipe da Loja'),
         ownerId: latestTeamOwnerId,
         inviteCode: String(d.inviteCode || ''),
-        stores: Array.isArray(d.stores) && d.stores.length > 0 ? d.stores.map(String) : ['Loja Principal'],
+        stores: latestTeamStores,
       });
       syncClaimsScope();
     },
@@ -1142,6 +1166,33 @@ export async function updateClaimStatusInCloud(
   }
 }
 
+export async function migrateClaimsStoreNameInCloud(
+  target: WorkspaceTarget,
+  claimIds: string[],
+  newStoreName: string
+): Promise<void> {
+  if (claimIds.length === 0) return;
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const prefix = workspacePathPrefix(target);
+  const cleanStore = clampNonEmptyStr(newStoreName, 80, 'Loja Principal');
+  for (let i = 0; i < claimIds.length; i += 400) {
+    const chunk = claimIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((rawId) => {
+      const safeId = sanitizeId(rawId, 'claim');
+      batch.update(doc(db, rootCol, rootId, 'claims', safeId), {
+        storeName: cleanStore,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${prefix}/claims`);
+    }
+  }
+}
+
 export async function requestClaimDeletionInCloud(
   target: WorkspaceTarget,
   claimId: string,
@@ -1523,12 +1574,13 @@ export async function joinTeamByInviteCode(
 export async function loadTeamInfoAndMembers(teamId: string): Promise<{
   team: TeamInfo | null;
   members: TeamMember[];
+  notFound: boolean;
 }> {
   const safeTeamId = sanitizeId(teamId, 'team');
   try {
     const teamSnap = await getDoc(doc(db, 'teams', safeTeamId));
     if (!teamSnap.exists()) {
-      return { team: null, members: [] };
+      return { team: null, members: [], notFound: true };
     }
     const d = teamSnap.data();
     const membersSnap = await getDocs(
@@ -1539,6 +1591,7 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
       )
     );
     return {
+      notFound: false,
       team: {
         id: String(d.id || teamSnap.id),
         name: String(d.name || 'Equipe da Loja'),
@@ -1563,7 +1616,7 @@ export async function loadTeamInfoAndMembers(teamId: string): Promise<{
       }),
     };
   } catch {
-    return { team: null, members: [] };
+    return { team: null, members: [], notFound: false };
   }
 }
 
@@ -1874,4 +1927,19 @@ export async function loadDevOverviewFromCloud(): Promise<{
 
   return { teams, users };
 }
+
+export async function findOwnedTeamId(ownerUid: string): Promise<string | null> {
+  const safeUid = sanitizeId(ownerUid, 'user');
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'teams'), where('ownerId', '==', safeUid), limit(1))
+    );
+    if (snap.empty) return null;
+    const first = snap.docs[0];
+    return String(first.data().id || first.id);
+  } catch {
+    return null;
+  }
+}
+
 
