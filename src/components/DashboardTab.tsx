@@ -22,6 +22,8 @@ import {
   Copy,
   SlidersHorizontal,
   BarChart3,
+  Target,
+  Pencil,
 } from 'lucide-react';
 import {
   CLAIM_STATUSES,
@@ -43,6 +45,7 @@ import { ClaimCard } from './ClaimCard';
 import { ClaimTableView } from './ClaimTableView';
 import { SlaBadge } from './Badges';
 import { RecoveryVsLossCard } from './RecoveryVsLossCard';
+import { MonthlyComparisonCard } from './MonthlyComparisonCard';
 
 interface DashboardTabProps {
   brands: Brand[];
@@ -120,6 +123,32 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     }
   });
   const [showAllBrandsInChart, setShowAllBrandsInChart] = useState(false);
+  const [goals, setGoals] = useState<{
+    recoveryPct: number;
+    slaPct: number;
+    monthlyRecoveryValue: number;
+  }>(() => {
+    try {
+      const raw = window.localStorage.getItem('ti_dashboard_goals_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{
+          recoveryPct: number;
+          slaPct: number;
+          monthlyRecoveryValue: number;
+        }>;
+        return {
+          recoveryPct: Math.min(100, Math.max(1, Number(parsed.recoveryPct) || 85)),
+          slaPct: Math.min(100, Math.max(1, Number(parsed.slaPct) || 90)),
+          monthlyRecoveryValue: Math.max(0, Number(parsed.monthlyRecoveryValue) || 0),
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { recoveryPct: 85, slaPct: 90, monthlyRecoveryValue: 0 };
+  });
+  const [isEditingGoals, setIsEditingGoals] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(goals);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(
     () =>
       storeFilter !== 'ALL' ||
@@ -127,6 +156,24 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       paymentFilter !== 'ALL'
   );
   const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const saveGoals = (e: React.FormEvent) => {
+    e.preventDefault();
+    const next = {
+      recoveryPct: Math.min(100, Math.max(1, Math.round(Number(goalDraft.recoveryPct) || 85))),
+      slaPct: Math.min(100, Math.max(1, Math.round(Number(goalDraft.slaPct) || 90))),
+      monthlyRecoveryValue: Math.max(0, Number(goalDraft.monthlyRecoveryValue) || 0),
+    };
+    setGoals(next);
+    setGoalDraft(next);
+    setIsEditingGoals(false);
+    try {
+      window.localStorage.setItem('ti_dashboard_goals_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    onNotify?.('Metas do painel atualizadas!', 'success');
+  };
 
   const toggleAnalytics = () => {
     setShowAnalytics((prev) => {
@@ -265,6 +312,35 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     );
     const approvalRate = totalClaims > 0 ? Math.round((approvedCount / totalClaims) * 100) : 0;
 
+    // Executive Goal & SLA Metrics
+    const lossList = claims.filter(
+      (c) => c.status === 'Recusada' || c.status === 'Descarte'
+    );
+    const lossValue = lossList.reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+    const finalizedValue = approvedValue + lossValue;
+    const recoveryValueRate =
+      finalizedValue > 0 ? Math.round((approvedValue / finalizedValue) * 100) : 0;
+    const openOnTimeCount = Math.max(0, pendingList.length - overdueCount);
+    const slaPunctualityRate =
+      pendingList.length > 0 ? Math.round((openOnTimeCount / pendingList.length) * 100) : 100;
+    const now = new Date();
+    const curMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const currentMonthRecoveredValue = approvedList
+      .filter((c) => (c.date || '').startsWith(curMonthKey))
+      .reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+    const avgTicket = totalClaims > 0 ? totalValue / totalClaims : 0;
+    const avgOpenDays =
+      pendingList.length > 0
+        ? Math.round(
+            pendingList.reduce((sum, c) => {
+              const raw = (c.date || '').slice(0, 10);
+              const dt = raw ? new Date(`${raw}T12:00:00`) : null;
+              if (!dt || Number.isNaN(dt.getTime())) return sum;
+              return sum + Math.max(0, Math.floor((now.getTime() - dt.getTime()) / 86400000));
+            }, 0) / pendingList.length
+          )
+        : 0;
+
     return {
       totalClaims,
       totalPairs,
@@ -278,6 +354,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       overdueCount,
       totalNfds,
       totalPhotos,
+      finalizedValue,
+      recoveryValueRate,
+      slaPunctualityRate,
+      openOnTimeCount,
+      currentMonthRecoveredValue,
+      avgTicket,
+      avgOpenDays,
     };
   }, [claims, resolveBrand]);
 
@@ -557,70 +640,117 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   const kpiCards = [
     {
+      key: 'all',
       label: 'Total em tratativas',
       value: formatCurrency(kpiStats.totalValue),
-      sub: `${kpiStats.totalClaims} protocolo(s) · ${kpiStats.totalPairs} par(es)`,
+      sub: `${kpiStats.totalClaims} proc. · ${kpiStats.totalPairs} par(es) · ticket ${formatCurrency(kpiStats.avgTicket)}`,
       iconTone: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
+      active:
+        statusFilter === 'ALL' && !filterSlaOverdueOnly && !filterNoNfdOnly && !filterNoPaymentOnly,
+      onClick: () => {
+        onStatusFilterChange('ALL');
+        setFilterSlaOverdueOnly(false);
+        setFilterNoNfdOnly(false);
+        setFilterNoPaymentOnly(false);
+      },
       icon: <FileText className="w-4 h-4" />,
     },
     {
+      key: 'approved',
       label: 'Aprovadas / recuperado',
       value: formatCurrency(kpiStats.approvedValue),
       sub: `${kpiStats.approvedCount} aprovada(s) · ${kpiStats.approvalRate}% do total`,
       iconTone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+      active: statusFilter === 'Aprovada' || statusFilter === 'Paga / Creditada',
+      onClick: () => {
+        setFilterSlaOverdueOnly(false);
+        setFilterNoNfdOnly(false);
+        onStatusFilterChange(statusFilter === 'Aprovada' ? 'ALL' : 'Aprovada');
+      },
       icon: <CheckCircle2 className="w-4 h-4" />,
     },
     {
+      key: 'pending',
       label: 'Em análise / pendentes',
       value: formatCurrency(kpiStats.pendingValue),
-      sub: `${kpiStats.pendingCount} aguardando · ${kpiStats.overdueCount} atrasada(s)`,
+      sub: `${kpiStats.pendingCount} aberta(s) · ${kpiStats.overdueCount} vencida(s) · ${kpiStats.avgOpenDays}d méd.`,
       iconTone: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+      active: statusFilter === 'Em Análise' || filterSlaOverdueOnly,
+      onClick: () => {
+        setFilterNoNfdOnly(false);
+        if (kpiStats.overdueCount > 0) {
+          onStatusFilterChange('ALL');
+          setFilterSlaOverdueOnly((v) => !v);
+        } else {
+          setFilterSlaOverdueOnly(false);
+          onStatusFilterChange(statusFilter === 'Em Análise' ? 'ALL' : 'Em Análise');
+        }
+      },
       icon: <Clock className="w-4 h-4" />,
     },
     {
+      key: 'docs',
       label: 'Documentação anexada',
       value: `${kpiStats.totalNfds} NFD(s)`,
-      sub: `${kpiStats.totalPhotos} evidência(s) fotográfica(s)`,
+      sub: `${kpiStats.totalPhotos} foto(s) · ${alertCounters.noNfdCount} aprov. sem NFD`,
       iconTone: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+      active: filterNoNfdOnly,
+      onClick: () => {
+        if (alertCounters.noNfdCount > 0 || filterNoNfdOnly) {
+          setFilterSlaOverdueOnly(false);
+          setFilterNoNfdOnly((v) => !v);
+        }
+      },
       icon: <ImageIcon className="w-4 h-4" />,
     },
   ];
 
+  const monthlyGoalPct =
+    goals.monthlyRecoveryValue > 0
+      ? Math.min(100, Math.round((kpiStats.currentMonthRecoveredValue / goals.monthlyRecoveryValue) * 100))
+      : 0;
+
   return (
-    <section className="space-y-5 view-animate">
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+    <section className="space-y-4 sm:space-y-5 view-animate">
+      {/* KPI Summary Cards (interactive quick filters) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {kpiCards.map((k) => (
-          <div
-            key={k.label}
-            className="liquid-glass p-4 sm:p-5 flex items-start justify-between gap-3"
+          <button
+            key={k.key}
+            type="button"
+            onClick={k.onClick}
+            className={`liquid-glass p-3.5 sm:p-5 flex items-start justify-between gap-2 sm:gap-3 text-left transition-colors ${
+              k.active
+                ? 'ring-2 ring-sky-500/45 border-sky-400/70'
+                : 'hover:border-sky-400/45 active:scale-[0.99]'
+            }`}
           >
             <div className="space-y-1 min-w-0">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
                 {k.label}
               </p>
-              <p className="text-[clamp(1.2rem,1.8vw,1.55rem)] leading-tight font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
+              <p className="text-[clamp(1.05rem,1.8vw,1.55rem)] leading-tight font-bold tracking-tight text-slate-900 dark:text-white tabular-nums truncate">
                 {k.value}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 tabular-nums line-clamp-2 sm:line-clamp-1">
                 {k.sub}
               </p>
             </div>
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${k.iconTone}`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl hidden sm:flex items-center justify-center shrink-0 ${k.iconTone}`}
             >
               {k.icon}
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
-      {/* Collapsible Executive Analytics Section */}
-      <div className="space-y-4">
+      {/* Collapsible Executive Analytics & Goals Section */}
+      <div className="space-y-3.5 sm:space-y-4">
         <div className="flex items-center justify-between gap-3 px-0.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
             <BarChart3 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span>Resumo financeiro e gráficos</span>
+            <span>Metas, ritmo e gráficos</span>
           </div>
           <button
             type="button"
@@ -639,7 +769,212 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         {showAnalytics && (
           <div className="space-y-4 view-animate">
+            {/* Goals & SLA Punctuality Card */}
+            <div className="liquid-glass p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
+                    <Target className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      Metas e pontualidade
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Acompanhe se a recuperação e os prazos estão dentro da meta da operação
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingGoals) {
+                      setIsEditingGoals(false);
+                    } else {
+                      setGoalDraft(goals);
+                      setIsEditingGoals(true);
+                    }
+                  }}
+                  className="apple-btn-secondary px-2.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{isEditingGoals ? 'Cancelar' : 'Editar metas'}</span>
+                </button>
+              </div>
+
+              {isEditingGoals && (
+                <form
+                  onSubmit={saveGoals}
+                  className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/45 border border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end"
+                >
+                  <label className="space-y-1 text-xs">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Meta recuperação (%)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={goalDraft.recoveryPct}
+                      onChange={(e) =>
+                        setGoalDraft((p) => ({ ...p, recoveryPct: Number(e.target.value) }))
+                      }
+                      className="glass-input w-full px-3 py-1.5 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Meta SLA no prazo (%)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={goalDraft.slaPct}
+                      onChange={(e) =>
+                        setGoalDraft((p) => ({ ...p, slaPct: Number(e.target.value) }))
+                      }
+                      className="glass-input w-full px-3 py-1.5 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Meta recuperada no mês (R$)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="100"
+                      value={goalDraft.monthlyRecoveryValue}
+                      onChange={(e) =>
+                        setGoalDraft((p) => ({
+                          ...p,
+                          monthlyRecoveryValue: Number(e.target.value),
+                        }))
+                      }
+                      placeholder="Ex: 5000"
+                      className="glass-input w-full px-3 py-1.5 text-xs"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="apple-btn-primary px-3 py-2 text-xs font-semibold"
+                  >
+                    Salvar metas
+                  </button>
+                </form>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Taxa de recuperação
+                    </span>
+                    <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                      {kpiStats.finalizedValue > 0 ? `${kpiStats.recoveryValueRate}%` : '—'}{' '}
+                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                        / meta {goals.recoveryPct}%
+                      </span>
+                    </span>
+                  </div>
+                  <div className="relative w-full h-2 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        kpiStats.recoveryValueRate >= goals.recoveryPct
+                          ? 'bg-emerald-600 dark:bg-emerald-500'
+                          : 'bg-sky-600 dark:bg-sky-400'
+                      }`}
+                      style={{ width: `${kpiStats.finalizedValue > 0 ? Math.min(100, kpiStats.recoveryValueRate) : 0}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {kpiStats.finalizedValue === 0
+                      ? 'Sem tratativas finalizadas ainda'
+                      : kpiStats.recoveryValueRate >= goals.recoveryPct
+                        ? 'Meta atingida na base finalizada'
+                        : `Faltam ${goals.recoveryPct - kpiStats.recoveryValueRate} p.p. para a meta`}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Pontualidade de SLA
+                    </span>
+                    <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                      {kpiStats.slaPunctualityRate}%{' '}
+                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                        / meta {goals.slaPct}%
+                      </span>
+                    </span>
+                  </div>
+                  <div className="relative w-full h-2 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        kpiStats.slaPunctualityRate >= goals.slaPct
+                          ? 'bg-emerald-600 dark:bg-emerald-500'
+                          : kpiStats.slaPunctualityRate >= 70
+                            ? 'bg-amber-500 dark:bg-amber-400'
+                            : 'bg-rose-600 dark:bg-rose-500'
+                      }`}
+                      style={{ width: `${kpiStats.slaPunctualityRate}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {kpiStats.pendingCount === 0
+                      ? 'Nenhuma tratativa em aberto'
+                      : `${kpiStats.openOnTimeCount} de ${kpiStats.pendingCount} aberta(s) no prazo`}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Recuperado no mês
+                    </span>
+                    <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                      {formatCurrency(kpiStats.currentMonthRecoveredValue)}
+                      {goals.monthlyRecoveryValue > 0 && (
+                        <span className="font-normal text-slate-500 dark:text-slate-400">
+                          {' '}
+                          ({monthlyGoalPct}%)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="relative w-full h-2 rounded-full bg-slate-900/6 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        goals.monthlyRecoveryValue > 0 && monthlyGoalPct >= 100
+                          ? 'bg-emerald-600 dark:bg-emerald-500'
+                          : 'bg-indigo-600 dark:bg-indigo-400'
+                      }`}
+                      style={{
+                        width: `${
+                          goals.monthlyRecoveryValue > 0
+                            ? monthlyGoalPct
+                            : kpiStats.currentMonthRecoveredValue > 0
+                              ? 100
+                              : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {goals.monthlyRecoveryValue > 0
+                      ? kpiStats.currentMonthRecoveredValue >= goals.monthlyRecoveryValue
+                        ? `Meta mensal de ${formatCurrency(goals.monthlyRecoveryValue)} batida!`
+                        : `Faltam ${formatCurrency(goals.monthlyRecoveryValue - kpiStats.currentMonthRecoveredValue)} para a meta`
+                      : 'Defina uma meta mensal em "Editar metas"'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
             <RecoveryVsLossCard claims={claims} />
+
+            <MonthlyComparisonCard claims={claims} />
 
             {/* Analytical Overview Row */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
@@ -971,7 +1306,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         {/* Quick Filter Chips (horizontally scrollable on mobile) + Manifest + Count */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-slate-200/70 dark:border-white/8">
-          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-1 sm:pb-0 -mx-1 px-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto touch-scroll-x no-scrollbar flex-nowrap pb-1 sm:pb-0 -mx-1 px-1">
             <button
               type="button"
               onClick={() => setFilterSlaOverdueOnly((v) => !v)}
@@ -1354,7 +1689,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         )
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start">
+        <div className="flex md:grid overflow-x-auto md:overflow-visible snap-x snap-mandatory touch-scroll-x no-scrollbar pb-2 md:pb-0 -mx-1 px-1 md:mx-0 md:px-0 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start">
           {kanbanColumns.map((col) => {
             const colItems = filteredClaims.filter(col.filter);
             const colSum = colItems.reduce((s, c) => s + (Number(c.value) || 0), 0);
@@ -1376,7 +1711,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     onKanbanStatusDrop(claimId, col.targetStatus);
                   }
                 }}
-                className={`liquid-glass p-3.5 space-y-3 min-h-[380px] transition-colors ${
+                className={`liquid-glass p-3.5 space-y-3 min-h-[320px] md:min-h-[380px] w-[82vw] max-w-[320px] shrink-0 snap-center md:w-auto md:max-w-none md:shrink transition-colors ${
                   isDragOver ? 'ring-2 ring-sky-500 bg-sky-500/10' : ''
                 }`}
               >

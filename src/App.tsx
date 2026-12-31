@@ -46,6 +46,7 @@ import {
   formatCurrency,
   formatNowTimestampBR,
   getBrandById,
+  getClaimSlaInfo,
   loadAppState,
   openExternalLinkSafe,
   saveAppState,
@@ -888,6 +889,14 @@ export default function App() {
         (c) => c.status === 'Aprovada' || c.status === 'Paga / Creditada'
       ).length,
     [claims]
+  );
+
+  const overdueCount = useMemo(
+    () =>
+      claims.filter(
+        (c) => getClaimSlaInfo(c, getBrandById(brands, c.brandId)).isOverdue
+      ).length,
+    [claims, brands]
   );
 
   const editingClaim = useMemo(
@@ -3477,6 +3486,7 @@ export default function App() {
         activeTab={activeTab}
         approvedCount={approvedCount}
         brandsCount={brands.length}
+        overdueCount={overdueCount}
         onSwitchTab={setActiveTab}
         onOpenClaimModal={() => {
           setEditingClaimId(null);

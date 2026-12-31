@@ -763,13 +763,20 @@ export function buildDossierHtml(claim: Claim, brand: Brand): string {
             ? `<div style="border:1px dashed #cbd5e1; padding:18px; text-align:center; font-size:12px; color:#64748b; border-radius:10px;">Nenhuma fotografia anexada a este protocolo.</div>`
             : `<div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
                 ${photos
-                  .map(
-                    (p, i) => `
+                  .map((p, i) => {
+                    const rawSrc = typeof p.dataUrl === 'string' ? p.dataUrl.trim() : '';
+                    const isSafeImg =
+                      /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(rawSrc) ||
+                      /^https:\/\//i.test(rawSrc);
+                    const imgHtml = isSafeImg
+                      ? `<img src="${escapeHtml(rawSrc)}" style="width:100%; max-height:240px; object-fit:contain; border-radius:6px;" />`
+                      : `<div style="padding:20px; font-size:10px; color:#64748b;">Prévia indisponível</div>`;
+                    return `
                     <div style="border:1px solid #cbd5e1; border-radius:10px; padding:6px; text-align:center; break-inside:avoid;">
-                      <img src="${p.dataUrl}" style="width:100%; max-height:240px; object-fit:contain; border-radius:6px;" />
+                      ${imgHtml}
                       <div style="font-size:10px; color:#475569; margin-top:4px;">Foto ${i + 1} — ${escapeHtml(p.name || 'Evidência')}</div>
-                    </div>`
-                  )
+                    </div>`;
+                  })
                   .join('')}
               </div>`
         }

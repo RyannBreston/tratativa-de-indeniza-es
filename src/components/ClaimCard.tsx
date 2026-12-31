@@ -104,13 +104,17 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
                 aria-pressed={isSelected}
                 aria-label={isSelected ? 'Remover seleção da tratativa' : 'Selecionar tratativa para destaque'}
                 title={isSelected ? 'Desmarcar tratativa' : 'Selecionar tratativa'}
-                className={`w-4 h-4 rounded flex items-center justify-center border transition-all shrink-0 mr-0.5 ${
-                  isSelected
-                    ? 'bg-sky-600 border-sky-600 text-white'
-                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-white/20 text-transparent hover:border-sky-500'
-                }`}
+                className="p-1.5 -m-1.5 flex items-center justify-center shrink-0"
               >
-                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                <span
+                  className={`w-[18px] h-[18px] sm:w-4 sm:h-4 rounded flex items-center justify-center border transition-all ${
+                    isSelected
+                      ? 'bg-sky-600 border-sky-600 text-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-white/20 text-transparent hover:border-sky-500'
+                  }`}
+                >
+                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                </span>
               </button>
             )}
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
@@ -274,8 +278,8 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
             aria-label={`Cobrar ${claim.protocol} no WhatsApp`}
             className={
               slaInfo.isOverdue
-                ? 'h-8 px-2.5 rounded-lg inline-flex items-center gap-1 bg-emerald-600/95 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 active:scale-95 transition-all'
-                : 'w-8 h-8 rounded-lg flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12 transition-colors'
+                ? 'h-9 sm:h-8 px-2.5 rounded-lg inline-flex items-center gap-1 bg-emerald-600/95 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 active:scale-95 transition-all'
+                : 'w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12 active:scale-95 transition-colors'
             }
           >
             <MessageCircle className={slaInfo.isOverdue ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4'} />
@@ -289,7 +293,7 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
             }}
             title="Imprimir Etiqueta da Caixa"
             aria-label={`Imprimir etiqueta de ${claim.protocol}`}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors"
+            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 active:scale-95 transition-colors"
           >
             <Printer className="w-4 h-4" />
           </button>

@@ -145,6 +145,10 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
   const [assignTeamSelect, setAssignTeamSelect] = useState<Record<string, string>>({});
   const [assignRoleSelect, setAssignRoleSelect] = useState<Record<string, 'member' | 'admin'>>({});
   const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
+  const [confirmRemoveMemberKey, setConfirmRemoveMemberKey] = useState<string | null>(null);
+  const [confirmDetachUserUid, setConfirmDetachUserUid] = useState<string | null>(null);
+  const [confirmApproveDeleteKey, setConfirmApproveDeleteKey] = useState<string | null>(null);
+  const [confirmResetCache, setConfirmResetCache] = useState(false);
   const [personalSummaries, setPersonalSummaries] = useState<Record<string, DevPersonalWorkspaceSummary>>({});
   const [confirmTransferKey, setConfirmTransferKey] = useState<string | null>(null);
 
@@ -1458,15 +1462,37 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                                           <Store className="w-3 h-3" />
                                           <span>Lojas</span>
                                         </button>
-                                        <button
-                                          type="button"
-                                          disabled={busyKey === `mem-del-${team.id}-${m.uid}`}
-                                          onClick={() => void handleRemoveMember(team, m)}
-                                          title="Remover membro da equipe"
-                                          className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {confirmRemoveMemberKey === editKey ? (
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmRemoveMemberKey(null)}
+                                              className="apple-btn-secondary px-2 py-1 text-[10px]"
+                                            >
+                                              Não
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busyKey === `mem-del-${team.id}-${m.uid}`}
+                                              onClick={() => {
+                                                setConfirmRemoveMemberKey(null);
+                                                void handleRemoveMember(team, m);
+                                              }}
+                                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold"
+                                            >
+                                              Remover
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmRemoveMemberKey(editKey)}
+                                            title="Remover membro da equipe"
+                                            className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -1782,15 +1808,37 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                               <span>Editar</span>
                             </button>
                             {u.activeTeamId && (
-                              <button
-                                type="button"
-                                disabled={busyKey === `user-detach-${u.uid}`}
-                                onClick={() => void handleDetachUser(u)}
-                                className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
-                              >
-                                <Unlink className="w-3 h-3" />
-                                <span>Desvincular</span>
-                              </button>
+                              confirmDetachUserUid === u.uid ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDetachUserUid(null)}
+                                    className="apple-btn-secondary px-2 py-1 text-[10px]"
+                                  >
+                                    Não
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyKey === `user-detach-${u.uid}`}
+                                    onClick={() => {
+                                      setConfirmDetachUserUid(null);
+                                      void handleDetachUser(u);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold"
+                                  >
+                                    Confirmar
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDetachUserUid(u.uid)}
+                                  className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
+                                >
+                                  <Unlink className="w-3 h-3" />
+                                  <span>Desvincular</span>
+                                </button>
+                              )
                             )}
                             {!isSelf && (
                               confirmDeleteUserUid === u.uid ? (
@@ -2002,15 +2050,38 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                       >
                         Recusar
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyKey === `delreq-app-${req.claimId}`}
-                        onClick={() => void handleApproveDeleteRequest(req)}
-                        className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Autorizar e excluir</span>
-                      </button>
+                      {confirmApproveDeleteKey === `${req.teamId}-${req.claimId}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmApproveDeleteKey(null)}
+                            className="apple-btn-secondary px-2.5 py-1.5 text-[11px]"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `delreq-app-${req.claimId}`}
+                            onClick={() => {
+                              setConfirmApproveDeleteKey(null);
+                              void handleApproveDeleteRequest(req);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Confirmar exclusão</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmApproveDeleteKey(`${req.teamId}-${req.claimId}`)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Autorizar e excluir</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -2110,18 +2181,75 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                     <span>Limpar Vínculos Órfãos ({diagnostics.orphanedUsers.length})</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleResetLocalCache}
-                    className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>Limpar Cache Local e Recarregar</span>
-                  </button>
+                  {confirmResetCache ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetCache(false)}
+                        className="apple-btn-secondary px-3 py-2 text-xs font-semibold"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmResetCache(false);
+                          handleResetLocalCache();
+                        }}
+                        className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Confirmar limpeza</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetCache(true)}
+                      className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>Limpar Cache Local e Recarregar</span>
+                    </button>
+                  )}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Nota: a exclusão definitiva de login (e-mail/senha) no Firebase Authentication e o reset de senha administrativo exigem o Console do Firebase.
                 </p>
+              </div>
+
+              {/* Active Security Safeguards Checklist */}
+              <div className="p-4 rounded-2xl bg-emerald-500/8 border border-emerald-400/25 space-y-2.5 text-xs">
+                <h3 className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Travas de Segurança e Permissões Ativas</span>
+                </h3>
+                <ul className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px] text-slate-700 dark:text-slate-200">
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>E-mail verificado obrigatório para criar, editar e consultar dados na nuvem</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Validação de e-mail autenticado ao criar perfil ou entrar em equipe por convite</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Isolamento por loja aplicado em tratativas e anexos (fotos, NFD e comprovantes)</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Administradores não conseguem alterar as próprias permissões de loja</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Confirmação em 2 etapas para exclusões, desvínculos, remoções e limpeza local</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Imagens do dossiê de impressão validadas contra endereços inválidos</span>
+                  </li>
+                </ul>
               </div>
 
               {/* Status Distribution */}

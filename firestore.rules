@@ -444,6 +444,7 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
+        (!(request.auth.token.email is string) || incoming().email.lower() == request.auth.token.email.lower()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
@@ -765,6 +766,7 @@ service cloud.firestore {
                   incoming().role == 'member' &&
                   ('inviteCode' in incoming()) &&
                   !('allowedStores' in incoming()) &&
+                  (!(request.auth.token.email is string) || incoming().email.lower() == request.auth.token.email.lower()) &&
                   exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)) &&
                   get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId &&
                   get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.active == true
@@ -795,7 +797,7 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
             ) ||
             (
-              (isTeamOwner(teamId) || isTeamAdmin(teamId)) &&
+              (isTeamOwner(teamId) || (isTeamAdmin(teamId) && memberUid != request.auth.uid)) &&
               existing().role != 'owner' &&
               incoming().role == existing().role &&
               incoming().diff(existing()).affectedKeys().hasOnly(['allowedStores', 'updatedAt'])
@@ -958,7 +960,8 @@ service cloud.firestore {
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(incoming().claimId));
+          exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(incoming().claimId)) &&
+          canEditTeamStore(teamId, get(/databases/$(database)/documents/teams/$(teamId)/claims/$(incoming().claimId)).data.get('storeName', 'Loja Principal'));
 
         allow update: if isValidId(teamId) && isValidId(attachmentId) &&
           isVerified() &&
@@ -970,10 +973,23 @@ service cloud.firestore {
           incoming().claimId == existing().claimId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mimeType', 'dataUrl', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mimeType', 'dataUrl', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(existing().claimId)) &&
+          canEditTeamStore(teamId, get(/databases/$(database)/documents/teams/$(teamId)/claims/$(existing().claimId)).data.get('storeName', 'Loja Principal'));
 
         allow delete: if isValidId(teamId) && isValidId(attachmentId) &&
-          isVerified() && (isTeamMember(teamId) || isAdmin());
+          isVerified() &&
+          (
+            isAdmin() ||
+            isTeamOwner(teamId) ||
+            (
+              isTeamMember(teamId) &&
+              (
+                !exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(existing().claimId)) ||
+                canEditTeamStore(teamId, get(/databases/$(database)/documents/teams/$(teamId)/claims/$(existing().claimId)).data.get('storeName', 'Loja Principal'))
+              )
+            )
+          );
       }
 
       match /creditUsages/{usageId} {
