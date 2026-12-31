@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyActionCode, onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Database, ChevronDown } from 'lucide-react';
+import { ArrowUp, Upload, Download, Trash2, FileSpreadsheet, Database, ChevronDown, Eye, X } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { auth, firebaseInitError, isFirebaseConfigured } from './firebase';
 import type {
@@ -94,6 +94,7 @@ import { DevProfileModal } from './components/GitHubDevSeal';
 import type { ClaimFormPayload } from './components/modals/ClaimFormModal';
 import { DiscardReasonModal } from './components/modals/DiscardReasonModal';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
+import { DevOwnerPanelModal } from './components/modals/DevOwnerPanelModal';
 
 const ApprovedTab = lazy(() =>
   import('./components/ApprovedTab').then((m) => ({ default: m.ApprovedTab }))
@@ -224,6 +225,9 @@ export default function App() {
   const [batchChargeBrandId, setBatchChargeBrandId] = useState<string | null>(null);
   const [isPickupManifestOpen, setIsPickupManifestOpen] = useState(false);
   const [isDevProfileModalOpen, setIsDevProfileModalOpen] = useState(false);
+  const [isDevOwnerModalOpen, setIsDevOwnerModalOpen] = useState(false);
+  const [inspectedTeamId, setInspectedTeamId] = useState<string | null>(null);
+  const [inspectedTeamName, setInspectedTeamName] = useState<string>('');
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [creditUsageModalState, setCreditUsageModalState] = useState<{
     isOpen: boolean;
@@ -298,6 +302,9 @@ export default function App() {
         setCreditUsages([]);
         setDetailClaimId(null);
         setIsAccountModalOpen(false);
+        setIsDevOwnerModalOpen(false);
+        setInspectedTeamId(null);
+        setInspectedTeamName('');
         setIsLoaded(false);
         setAuthReady(true);
         return;
@@ -563,15 +570,27 @@ export default function App() {
     };
   }, [firebaseUser, hydratePersonalWorkspace, showToast]);
 
-  // Real-time Team Workspace Subscription when userProfile.activeTeamId is set
+  const isGlobalDevOwner = Boolean(
+    firebaseUser?.email?.toLowerCase() === 'supermodadiasdavila@gmail.com'
+  );
+  const effectiveTeamId = (inspectedTeamId && isGlobalDevOwner ? inspectedTeamId : '') || userProfile.activeTeamId;
+
+  // Real-time Team Workspace Subscription when effectiveTeamId is set
   useEffect(() => {
-    if (!firebaseUser || !userProfile.activeTeamId) return;
-    const teamId = userProfile.activeTeamId;
+    if (!firebaseUser || !effectiveTeamId) return;
+    const teamId = effectiveTeamId;
+    const isInspecting = Boolean(inspectedTeamId && teamId === inspectedTeamId);
     setIsSyncingCloud(true);
 
     const unsubscribe = subscribeTeamWorkspace(teamId, {
       onTeamInfo: (team) => {
         if (!team) {
+          if (isInspecting) {
+            setInspectedTeamId(null);
+            setInspectedTeamName('');
+            showToast('A equipe consultada não existe mais.', 'warning');
+            return;
+          }
           // Team deleted or membership revoked
           setTeamInfo(null);
           setTeamMembers([]);
@@ -591,7 +610,9 @@ export default function App() {
       },
       onClaims: (nextClaims) => {
         setClaims(nextClaims);
-        setSaveLabel('Sincronizado ao vivo (Equipe)');
+        setSaveLabel(
+          isInspecting ? 'Modo consulta (DEV)' : 'Sincronizado ao vivo (Equipe)'
+        );
         setIsLoaded(true);
         setIsSyncingCloud(false);
       },
@@ -602,11 +623,17 @@ export default function App() {
         console.error('Erro na sincronização em tempo real da equipe:', err);
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions')) {
-          setTeamInfo(null);
-          setTeamMembers([]);
-          setUserProfile((prev) => ({ ...prev, activeTeamId: '' }));
-          void updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' }).catch(() => {});
-          showToast('Sem permissão para acessar esta equipe. Retornando ao espaço pessoal.', 'warning');
+          if (isInspecting) {
+            setInspectedTeamId(null);
+            setInspectedTeamName('');
+            showToast('Sem permissão para consultar esta equipe.', 'warning');
+          } else {
+            setTeamInfo(null);
+            setTeamMembers([]);
+            setUserProfile((prev) => ({ ...prev, activeTeamId: '' }));
+            void updateUserProfileInCloud(firebaseUser.uid, { activeTeamId: '' }).catch(() => {});
+            showToast('Sem permissão para acessar esta equipe. Retornando ao espaço pessoal.', 'warning');
+          }
         }
         setIsLoaded(true);
         setIsSyncingCloud(false);
@@ -614,11 +641,11 @@ export default function App() {
     }, { uid: firebaseUser.uid, email: firebaseUser.email });
 
     return unsubscribe;
-  }, [firebaseUser, userProfile.activeTeamId, showToast]);
+  }, [firebaseUser, effectiveTeamId, inspectedTeamId, showToast]);
 
   // Real-time Personal Workspace Subscription (cross-device live sync)
   useEffect(() => {
-    if (!firebaseUser || userProfile.activeTeamId || !isLoaded) return;
+    if (!firebaseUser || effectiveTeamId || !isLoaded) return;
     const unsubscribe = subscribePersonalWorkspace(firebaseUser.uid, {
       onBrands: (nextBrands) => {
         setBrands(nextBrands);
@@ -635,7 +662,7 @@ export default function App() {
       },
     });
     return unsubscribe;
-  }, [firebaseUser, userProfile.activeTeamId, isLoaded]);
+  }, [firebaseUser, effectiveTeamId, isLoaded]);
 
   // Automatic reconnection sync when device comes back online
   useEffect(() => {
@@ -852,11 +879,11 @@ export default function App() {
 
   const workspaceTarget = useMemo<WorkspaceTarget | null>(() => {
     if (!firebaseUser?.uid) return null;
-    if (userProfile.activeTeamId) {
-      return { kind: 'team', teamId: userProfile.activeTeamId, uid: firebaseUser.uid };
+    if (effectiveTeamId) {
+      return { kind: 'team', teamId: effectiveTeamId, uid: firebaseUser.uid };
     }
     return { kind: 'personal', uid: firebaseUser.uid };
-  }, [firebaseUser?.uid, userProfile.activeTeamId]);
+  }, [firebaseUser?.uid, effectiveTeamId]);
 
   const canDeleteClaimsDirectly = useMemo(() => {
     if (!teamInfo) return true;
@@ -2730,9 +2757,41 @@ export default function App() {
           setIsClaimModalOpen(true);
         }}
         onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
+        showDevOwnerButton={isGlobalDevOwner}
+        isInspectingTeam={Boolean(inspectedTeamId && isGlobalDevOwner)}
+        onOpenDevOwnerPanel={() => setIsDevOwnerModalOpen(true)}
       />
 
       <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">
+        {inspectedTeamId && isGlobalDevOwner && (
+          <div className="liquid-glass px-4 py-2.5 border border-sky-400/45 bg-sky-500/12 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+            <div className="flex items-center gap-2 min-w-0 text-sky-900 dark:text-sky-100">
+              <Eye className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span className="truncate">
+                Consultando painel da equipe:{' '}
+                <strong>{teamInfo?.name || inspectedTeamName || inspectedTeamId}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setInspectedTeamId(null);
+                setInspectedTeamName('');
+                setStoreFilter('ALL');
+                if (!userProfile.activeTeamId && firebaseUser) {
+                  setTeamInfo(null);
+                  setTeamMembers([]);
+                  void hydratePersonalWorkspace(firebaseUser, userProfile);
+                }
+                showToast('Retornado ao seu painel principal.', 'info');
+              }}
+              className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Voltar ao meu painel</span>
+            </button>
+          </div>
+        )}
         {activeTab === 'dashboard' && (
           <DashboardTab
             brands={brands}
@@ -3170,6 +3229,34 @@ export default function App() {
         isOpen={isShortcutsModalOpen}
         onClose={() => setIsShortcutsModalOpen(false)}
       />
+
+      {isGlobalDevOwner && (
+        <DevOwnerPanelModal
+          isOpen={isDevOwnerModalOpen}
+          inspectedTeamId={inspectedTeamId}
+          activeTeamId={userProfile.activeTeamId || ''}
+          onClose={() => setIsDevOwnerModalOpen(false)}
+          onInspectTeam={(teamId, teamName) => {
+            setInspectedTeamId(teamId);
+            setInspectedTeamName(teamName);
+            setStoreFilter('ALL');
+            setActiveTab('dashboard');
+            showToast(`Abrindo consulta da equipe "${teamName}".`, 'info');
+          }}
+          onExitInspect={() => {
+            setInspectedTeamId(null);
+            setInspectedTeamName('');
+            setStoreFilter('ALL');
+            if (!userProfile.activeTeamId && firebaseUser) {
+              setTeamInfo(null);
+              setTeamMembers([]);
+              void hydratePersonalWorkspace(firebaseUser, userProfile);
+            }
+            showToast('Retornado ao seu painel principal.', 'info');
+          }}
+          onNotify={showToast}
+        />
+      )}
 
       <MobileBottomNav
         activeTab={activeTab}

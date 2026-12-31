@@ -1162,53 +1162,55 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                     </span>
                   </div>
 
-                  {/* Invite Code Box */}
-                  <div className="pt-2 border-t border-indigo-400/20 space-y-1.5">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
-                      Código de Convite para Colaboradores
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <code className="px-3 py-1.5 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-indigo-300/50 dark:border-white/15 font-mono text-sm font-bold tracking-widest text-slate-900 dark:text-white select-all">
-                        {teamInfo.inviteCode}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={handleCopyInviteCode}
-                        className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        {copiedCode ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>Copiado</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Copiar</span>
-                          </>
-                        )}
-                      </button>
-                      {isTeamOwner && (
+                  {/* Invite Code Box (Owner / ADM only) */}
+                  {canManageTeamPasswords && (
+                    <div className="pt-2 border-t border-indigo-400/20 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
+                        Código de Convite para Colaboradores
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="px-3 py-1.5 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-indigo-300/50 dark:border-white/15 font-mono text-sm font-bold tracking-widest text-slate-900 dark:text-white select-all">
+                          {teamInfo.inviteCode}
+                        </code>
                         <button
                           type="button"
-                          disabled={teamBusy}
-                          onClick={async () => {
-                            setTeamBusy(true);
-                            try {
-                              await onRegenerateInviteCode();
-                            } finally {
-                              setTeamBusy(false);
-                            }
-                          }}
-                          title="Gerar um novo código (invalida o código anterior)"
-                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={handleCopyInviteCode}
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
-                          <span>Novo Código</span>
+                          {copiedCode ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>Copiado</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copiar</span>
+                            </>
+                          )}
                         </button>
-                      )}
+                        {isTeamOwner && (
+                          <button
+                            type="button"
+                            disabled={teamBusy}
+                            onClick={async () => {
+                              setTeamBusy(true);
+                              try {
+                                await onRegenerateInviteCode();
+                              } finally {
+                                setTeamBusy(false);
+                              }
+                            }}
+                            title="Gerar um novo código (invalida o código anterior)"
+                            className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
+                            <span>Novo Código</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Owner-Only Leave Authorization Code */}
                   {isTeamOwner && (
@@ -1308,7 +1310,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                               <ProfileAvatar
                                 src={m.uid === userProfile.uid ? userProfile.photoUrl : m.photoUrl}
                                 name={m.displayName}
-                                fallbackText={m.email}
+                                fallbackText={canManageTeamPasswords ? m.email : m.displayName}
                                 sizeClass="w-8 h-8 rounded-xl"
                                 textClass="text-[11px]"
                                 ringClass="ring-1 ring-slate-300/60 dark:ring-white/15"
@@ -1326,7 +1328,9 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                                   {m.uid === userProfile.uid ? ' (Você)' : ''}
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                  {m.email} · {memberRoleLabel}
+                                  {canManageTeamPasswords
+                                    ? `${m.email} · ${memberRoleLabel}`
+                                    : memberRoleLabel}
                                 </p>
                                 {canManageTeamPasswords && storeBadgeLabel && (
                                   <p

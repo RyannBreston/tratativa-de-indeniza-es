@@ -9,6 +9,7 @@ import {
   Trash2,
   ArrowRight,
   ExternalLink,
+  Shield,
 } from 'lucide-react';
 import type { TabId, ThemeMode, UserProfileData } from '../types/indemnity';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -40,6 +41,9 @@ interface HeaderProps {
   onOpenBrandModal: () => void;
   onOpenClaimModal: () => void;
   onOpenShortcutsModal?: () => void;
+  showDevOwnerButton?: boolean;
+  isInspectingTeam?: boolean;
+  onOpenDevOwnerPanel?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -59,6 +63,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenBrandModal,
   onOpenClaimModal,
   onOpenShortcutsModal,
+  showDevOwnerButton = false,
+  isInspectingTeam = false,
+  onOpenDevOwnerPanel,
 }) => {
   const navItems: Array<{ id: TabId; label: string; shortLabel?: string; count?: number }> = [
     { id: 'dashboard', label: 'Painel', shortLabel: 'Painel' },
@@ -275,6 +282,23 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
           <PWAInstallButton compact />
+
+          {showDevOwnerButton && onOpenDevOwnerPanel && (
+            <button
+              type="button"
+              onClick={onOpenDevOwnerPanel}
+              title="Painel do Proprietário / DEV (Equipes, Lojas e Usuários)"
+              aria-label="Abrir Painel do Proprietário / DEV"
+              className={`apple-btn-secondary px-2 lg:px-2.5 py-2 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-all ${
+                isInspectingTeam
+                  ? 'border-sky-400/60 bg-sky-500/18 text-sky-700 dark:text-sky-200 shadow-sm shadow-sky-500/15'
+                  : 'text-indigo-700 dark:text-indigo-300 border-indigo-400/35 hover:border-indigo-400/60'
+              }`}
+            >
+              <Shield className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline">DEV</span>
+            </button>
+          )}
 
           {onOpenShortcutsModal && (
             <button

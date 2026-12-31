@@ -1774,3 +1774,104 @@ export async function removeTeamMember(
     await updateUserProfileInCloud(currentUid, { activeTeamId: '' });
   }
 }
+
+/* ==================== GLOBAL OWNER / DEV PANEL ==================== */
+export interface DevTeamSummary {
+  id: string;
+  name: string;
+  ownerId: string;
+  inviteCode: string;
+  stores: string[];
+  memberCount: number;
+  claimCount: number;
+  totalValue: number;
+  updatedAtLabel: string;
+}
+
+export interface DevUserSummary {
+  uid: string;
+  displayName: string;
+  email: string;
+  storeName: string;
+  activeTeamId: string;
+  updatedAtLabel: string;
+}
+
+function formatTimestampPtBr(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '—';
+  const maybeTs = raw as { toDate?: () => Date };
+  if (typeof maybeTs.toDate !== 'function') return '—';
+  try {
+    const dt = maybeTs.toDate();
+    return `${dt.toLocaleDateString('pt-BR')} ${dt.toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+  } catch {
+    return '—';
+  }
+}
+
+export async function loadDevOverviewFromCloud(): Promise<{
+  teams: DevTeamSummary[];
+  users: DevUserSummary[];
+}> {
+  const [teamsSnap, usersSnap] = await Promise.all([
+    getDocs(query(collection(db, 'teams'), limit(50))).catch((error) =>
+      handleFirestoreError(error, OperationType.LIST, 'teams')
+    ),
+    getDocs(query(collection(db, 'users'), limit(100))).catch((error) =>
+      handleFirestoreError(error, OperationType.LIST, 'users')
+    ),
+  ]);
+
+  const users: DevUserSummary[] = usersSnap.docs
+    .map((d) => {
+      const data = d.data();
+      return {
+        uid: String(data.uid || d.id),
+        displayName: String(data.displayName || 'Usuário'),
+        email: String(data.email || ''),
+        storeName: String(data.storeName || 'Loja Principal'),
+        activeTeamId: String(data.activeTeamId || ''),
+        updatedAtLabel: formatTimestampPtBr(data.updatedAt),
+      };
+    })
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+
+  const teams: DevTeamSummary[] = await Promise.all(
+    teamsSnap.docs.map(async (d) => {
+      const data = d.data();
+      const teamId = String(data.id || d.id);
+      const [membersRes, claimsRes] = await Promise.all([
+        getDocs(query(collection(db, 'teams', teamId, 'members'), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'teams', teamId, 'claims'), limit(300))).catch(() => null),
+      ]);
+
+      const claimCount = claimsRes ? claimsRes.size : 0;
+      const totalValue = claimsRes
+        ? claimsRes.docs.reduce((sum, docSnap) => sum + (Number(docSnap.data().value) || 0), 0)
+        : 0;
+
+      return {
+        id: teamId,
+        name: String(data.name || 'Equipe da Loja'),
+        ownerId: String(data.ownerId || ''),
+        inviteCode: String(data.inviteCode || ''),
+        stores:
+          Array.isArray(data.stores) && data.stores.length > 0
+            ? data.stores.map((s) => String(s).trim()).filter(Boolean)
+            : ['Loja Principal'],
+        memberCount: membersRes ? membersRes.size : 0,
+        claimCount,
+        totalValue,
+        updatedAtLabel: formatTimestampPtBr(data.updatedAt),
+      };
+    })
+  );
+
+  teams.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+
+  return { teams, users };
+}
+

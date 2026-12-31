@@ -18,6 +18,7 @@ import { TeamProductivityCard } from './TeamProductivityCard';
 import { BrandPerformanceCard } from './BrandPerformanceCard';
 import { StoreComparisonCard } from './StoreComparisonCard';
 import { DefectBreakdownCard } from './DefectBreakdownCard';
+import { MonthlyComparisonCard } from './MonthlyComparisonCard';
 
 interface ReportTabProps {
   brands: Brand[];
@@ -468,6 +469,9 @@ export const ReportTab: React.FC<ReportTabProps> = ({
 
         {/* Recovery vs Loss Comparison */}
         <RecoveryVsLossCard claims={filteredList} compact />
+
+        {/* Current Month vs Previous Month Comparison */}
+        <MonthlyComparisonCard claims={filteredList} />
 
         {/* Brand Performance Summary */}
         <BrandPerformanceCard brands={brands} claims={filteredList} />
