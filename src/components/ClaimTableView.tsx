@@ -109,7 +109,27 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
       }
       return (a.claim.date || '').localeCompare(b.claim.date || '') * mult;
     });
-  }, [claims, brands, skuMap, sortCol, sortDir]);
+  }, [claims, brandMap, skuMap, sortCol, sortDir]);
+
+  const tableTotals = useMemo(() => {
+    let totalValue = 0;
+    let totalPairs = 0;
+    let overdueCount = 0;
+    let missingNfdCount = 0;
+    for (const { claim, slaInfo } of rows) {
+      totalValue += Number(claim.value) || 0;
+      totalPairs += Number(claim.pairsCount) || 1;
+      if (slaInfo.isOverdue) overdueCount += 1;
+      if (
+        (claim.status === 'Aprovada' || claim.status === 'Paga / Creditada') &&
+        !claim.nfdNumber &&
+        !claim.nfdFile
+      ) {
+        missingNfdCount += 1;
+      }
+    }
+    return { totalValue, totalPairs, overdueCount, missingNfdCount };
+  }, [rows]);
 
   const allSelected =
     claims.length > 0 && claims.every((c) => selectedIdSet.has(c.id));
@@ -138,10 +158,10 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
 
   return (
     <div className="liquid-glass overflow-hidden view-animate">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto touch-scroll-x lg:max-h-[70vh] lg:overflow-y-auto">
         <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-slate-900/5 dark:bg-white/5 border-b border-slate-300/40 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+          <thead className="sticky top-0 z-10 backdrop-blur-md">
+            <tr className="bg-slate-100/90 dark:bg-slate-900/90 border-b border-slate-300/45 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-300">
               <th className="py-2.5 pl-4 pr-2 w-10">
                 <button
                   type="button"
@@ -188,6 +208,9 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
               </th>
               <th className="py-2.5 px-2 whitespace-nowrap hidden xl:table-cell">
                 Defeito
+              </th>
+              <th className="py-2.5 px-2 whitespace-nowrap hidden lg:table-cell">
+                NFD / Pgto
               </th>
               <th className="py-2.5 px-2 text-right whitespace-nowrap">
                 <button
@@ -306,6 +329,37 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                     {c.reason}
                   </td>
 
+                  <td className="py-2.5 px-2 whitespace-nowrap hidden lg:table-cell">
+                    <div className="flex flex-col gap-0.5 max-w-[160px]">
+                      <span
+                        className={`text-[11px] truncate ${
+                          c.nfdNumber || c.nfdFile
+                            ? 'font-semibold text-indigo-700 dark:text-indigo-300'
+                            : c.status === 'Aprovada' || c.status === 'Paga / Creditada'
+                              ? 'font-semibold text-amber-700 dark:text-amber-300'
+                              : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {c.nfdNumber ? `NFD ${c.nfdNumber}` : c.nfdFile ? 'NFD anexada' : 'Sem NFD'}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                        <span className="truncate">
+                          {c.paymentMethod && c.paymentMethod !== 'Aguardando definição'
+                            ? c.paymentMethod
+                            : 'Pgto pendente'}
+                        </span>
+                        {c.paymentFile && (
+                          <span
+                            title={`Comprovante anexado: ${c.paymentFile.name}`}
+                            className="shrink-0 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/12 border border-emerald-400/30 rounded px-1 py-0.5 leading-none"
+                          >
+                            PIX/Dup
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </td>
+
                   <td className="py-2.5 px-2 text-right whitespace-nowrap tabular-nums">
                     <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
                       {formatCurrency(c.value)}
@@ -340,11 +394,16 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onSendWhatsApp(c.id)}
-                        title="Enviar WhatsApp"
+                        title={slaInfo.isOverdue ? 'Cobrar vencida no WhatsApp' : 'Enviar WhatsApp'}
                         aria-label={`Enviar WhatsApp de ${c.protocol}`}
-                        className="p-1.5 rounded-lg hover:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition"
+                        className={
+                          slaInfo.isOverdue
+                            ? 'h-7 px-2 rounded-lg inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 transition'
+                            : 'p-1.5 rounded-lg hover:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition'
+                        }
                       >
-                        <MessageCircle className="w-3.5 h-3.5" />
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        {slaInfo.isOverdue && <span>Cobrar</span>}
                       </button>
                       <button
                         type="button"
@@ -362,6 +421,34 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
             })}
           </tbody>
         </table>
+      </div>
+      <div className="px-4 py-2.5 bg-slate-900/4 dark:bg-white/4 border-t border-slate-300/35 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">
+            {rows.length} tratativa(s)
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{tableTotals.totalPairs} par(es)</span>
+          {tableTotals.overdueCount > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-rose-600 dark:text-rose-400">
+                {tableTotals.overdueCount} vencida(s)
+              </span>
+            </>
+          )}
+          {tableTotals.missingNfdCount > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                {tableTotals.missingNfdCount} aprovada(s) sem NFD
+              </span>
+            </>
+          )}
+        </div>
+        <div className="font-extrabold text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
+          Total: {formatCurrency(tableTotals.totalValue)}
+        </div>
       </div>
     </div>
   );

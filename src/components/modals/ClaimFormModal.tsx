@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, FileText, ImagePlus, X, Zap } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, FileText, ImagePlus, Loader2, Plus, X, Zap } from 'lucide-react';
 import {
   CLAIM_STATUSES,
   DEFECT_REASONS,
@@ -62,7 +62,11 @@ interface ClaimFormModalProps {
   onClose: () => void;
   onOpenStoresModal: () => void;
   onOpenBrandModal?: () => void;
-  onSubmit: (payload: ClaimFormPayload, editingId: string | null) => void;
+  onSubmit: (
+    payload: ClaimFormPayload,
+    editingId: string | null,
+    keepOpenForNext?: boolean
+  ) => boolean | void;
   onNotify: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }
 
@@ -118,7 +122,10 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   const [photos, setPhotos] = useState<ClaimPhoto[]>([]);
   const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
   const initSessionRef = useRef<string | null>(null);
+  const keepOpenAfterSubmitRef = useRef(false);
+  const productInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -258,6 +265,67 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     return Array.from(set);
   }, [claims]);
 
+  const processPhotos = useCallback(
+    async (fileList: FileList | File[] | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const imageFiles = Array.from(fileList).filter((f) =>
+        f.type.startsWith('image/')
+      );
+      if (imageFiles.length === 0) {
+        onNotify('Selecione apenas arquivos de imagem (JPG, PNG, WEBP).', 'warning');
+        return;
+      }
+
+      setIsCompressingPhotos(true);
+      try {
+        const results = await Promise.allSettled(
+          imageFiles.map(async (file) => {
+            const dataUrl = await compressImageFile(file, 960, 0.76);
+            return {
+              id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: file.name || `imagem-${Date.now()}.jpg`,
+              dataUrl,
+            } satisfies ClaimPhoto;
+          })
+        );
+        const newPhotos = results
+          .filter((r): r is PromiseFulfilledResult<ClaimPhoto> => r.status === 'fulfilled')
+          .map((r) => r.value);
+
+        if (newPhotos.length > 0) {
+          setPhotos((prev) => [...prev, ...newPhotos]);
+          onNotify(`${newPhotos.length} foto(s) anexada(s) com sucesso.`, 'success');
+        }
+      } finally {
+        setIsCompressingPhotos(false);
+      }
+    },
+    [onNotify]
+  );
+
+  // Support pasting images straight from clipboard (Ctrl+V / Cmd+V) while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items || items.length === 0) return;
+      const pastedImages: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) pastedImages.push(file);
+        }
+      }
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        void processPhotos(pastedImages);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [isOpen, processPhotos]);
+
   if (!isOpen) return null;
 
   const selectedBrand = brands.find((b) => b.id === brandId) || null;
@@ -360,38 +428,37 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     e.target.value = '';
   };
 
-  const processPhotos = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const imageFiles = Array.from(fileList).filter((f) =>
-      f.type.startsWith('image/')
-    );
-    if (imageFiles.length === 0) {
-      onNotify('Selecione apenas arquivos de imagem (JPG, PNG, WEBP).', 'warning');
-      return;
-    }
-
-    const newPhotos: ClaimPhoto[] = [];
-    for (const file of imageFiles) {
-      try {
-        const dataUrl = await compressImageFile(file, 960, 0.76);
-        newPhotos.push({
-          id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: file.name,
-          dataUrl,
-        });
-      } catch {
-        // Ignore single broken file
-      }
-    }
-
-    if (newPhotos.length > 0) {
-      setPhotos((prev) => [...prev, ...newPhotos]);
-      onNotify(`${newPhotos.length} foto(s) anexada(s) com sucesso.`, 'success');
-    }
+  const resetForNextClaim = () => {
+    setCustomerName('');
+    setCustomerPhone('');
+    setSaleDate('');
+    setSetaCode('');
+    setSetaHint('');
+    setProduct('');
+    setShoeSize('');
+    setPairsCount(1);
+    setUnitValue('');
+    setTotalValue('');
+    setOriginNfe('');
+    setStatus('Em Análise');
+    setPhysicalStatus('Aguardando coleta na loja');
+    setTrackingCode('');
+    setPaymentMethod('Aguardando definição');
+    setPaymentRef('');
+    setNfdNumber('');
+    setNfdFile(null);
+    setNotes('');
+    setDiscardReason('');
+    setPhotos([]);
+    setConfirmDeletePhotoId(null);
+    window.setTimeout(() => productInputRef.current?.focus(), 60);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const keepOpen = keepOpenAfterSubmitRef.current && !editingClaim;
+    keepOpenAfterSubmitRef.current = false;
+
     if (brands.length === 0) {
       onNotify(
         'Cadastre pelo menos uma marca de calçados antes de registrar a tratativa.',
@@ -431,7 +498,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       ? `${notes.trim() ? `${notes.trim()}\n` : ''}Motivo do Descarte: ${discardReason.trim()}`.slice(0, 2000)
       : notes.trim();
 
-    onSubmit(
+    const result = onSubmit(
       {
         originType,
         storeName,
@@ -459,8 +526,13 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
         notes: combinedNotes,
         photos,
       },
-      editingClaim ? editingClaim.id : null
+      editingClaim ? editingClaim.id : null,
+      keepOpen
     );
+
+    if (keepOpen && result !== false) {
+      resetForNextClaim();
+    }
   };
 
   return (
@@ -719,6 +791,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
                 Modelo / Referência do Calçado *
               </label>
               <input
+                ref={productInputRef}
                 type="text"
                 list="productModelSuggestions"
                 value={product}
@@ -1059,9 +1132,17 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="apple-btn-primary px-4 py-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer text-center">
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>Tirar Foto com Câmera</span>
+              <label
+                className={`apple-btn-primary px-4 py-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer text-center ${
+                  isCompressingPhotos ? 'opacity-75 pointer-events-none' : ''
+                }`}
+              >
+                {isCompressingPhotos ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4 shrink-0" />
+                )}
+                <span>{isCompressingPhotos ? 'Otimizando fotos...' : 'Tirar Foto com Câmera'}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -1093,12 +1174,18 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
                   void processPhotos(e.dataTransfer.files);
                 }}
                 className={`flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed rounded-2xl transition cursor-pointer text-center text-xs sm:text-sm font-semibold ${
+                  isCompressingPhotos ? 'opacity-75 pointer-events-none' : ''
+                } ${
                   isDragOver
                     ? 'border-sky-500 bg-sky-500/15 text-sky-800 dark:text-sky-200'
                     : 'border-sky-400/50 hover:border-sky-500 bg-sky-500/5 hover:bg-sky-500/10 text-sky-700 dark:text-sky-300'
                 }`}
               >
-                <ImagePlus className="w-4 h-4 shrink-0" />
+                {isCompressingPhotos ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                ) : (
+                  <ImagePlus className="w-4 h-4 shrink-0" />
+                )}
                 <span>Escolher da Galeria / Arrastar</span>
                 <input
                   type="file"
@@ -1113,7 +1200,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </label>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              JPG, PNG ou WEBP · Compressão automática e sincronização na nuvem entre seus dispositivos
+              JPG, PNG ou WEBP · Compressão rápida em paralelo · Cole prints com Ctrl+V
             </p>
 
             {photos.length > 0 && (
@@ -1181,7 +1268,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-300/40 dark:border-white/10">
+          <div className="glass-sticky-footer -mx-6 sm:-mx-7 -mb-6 sm:-mb-7 px-6 sm:px-7 py-3.5 mt-2 flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -1189,11 +1276,28 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             >
               Cancelar
             </button>
+            {!editingClaim && (
+              <button
+                type="submit"
+                disabled={isCompressingPhotos}
+                onClick={() => {
+                  keepOpenAfterSubmitRef.current = true;
+                }}
+                className="apple-btn-secondary px-4 py-2 text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300 border-sky-400/45 inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Salvar e Nova</span>
+              </button>
+            )}
             <button
               type="submit"
-              className="apple-btn-primary px-5 py-2 text-xs sm:text-sm font-semibold"
+              disabled={isCompressingPhotos}
+              onClick={() => {
+                keepOpenAfterSubmitRef.current = false;
+              }}
+              className="apple-btn-primary px-5 py-2 text-xs sm:text-sm font-semibold disabled:opacity-60"
             >
-              Salvar Tratativa
+              {isCompressingPhotos ? 'Aguarde fotos...' : 'Salvar Tratativa'}
             </button>
           </div>
         </form>

@@ -99,8 +99,19 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
   const [quickFilter, setQuickFilter] = useState<BrandQuickFilter>('all');
   const [sortBy, setSortBy] = useState<BrandSortKey>('name');
   const [copiedCnpjId, setCopiedCnpjId] = useState<string | null>(null);
+  const [copiedContactKey, setCopiedContactKey] = useState<string | null>(null);
   const [importPlan, setImportPlan] = useState<BrandCsvImportPlan | null>(null);
   const [importFileName, setImportFileName] = useState('');
+
+  const handleCopyContact = async (key: string, value: string, label: string) => {
+    await copyTextToClipboard(value);
+    setCopiedContactKey(key);
+    onNotify?.(`${label} copiado!`, 'success');
+    window.setTimeout(
+      () => setCopiedContactKey((prev) => (prev === key ? null : prev)),
+      1800
+    );
+  };
 
   const enrichedBrands = useMemo(() => {
     const claimsByBrand = new Map<string, Claim[]>();
@@ -359,38 +370,68 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
         {brands.length > 0 && (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/10 pt-3 border-t border-slate-200/80 dark:border-white/10">
-              <div className="py-2 lg:py-0 lg:pr-4">
+              <button
+                type="button"
+                onClick={() => setQuickFilter('all')}
+                className={`py-2 lg:py-0 lg:pr-4 text-left transition hover:opacity-85 ${
+                  quickFilter === 'all' ? '' : 'opacity-70'
+                }`}
+              >
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
                   Total cadastradas
                 </span>
                 <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {brands.length}
                 </span>
-              </div>
-              <div className="py-2 lg:py-0 lg:px-4">
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQuickFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+                }
+                className={`py-2 lg:py-0 lg:px-4 text-left transition hover:opacity-85 ${
+                  quickFilter === 'pending' ? 'underline decoration-amber-500 decoration-2 underline-offset-4' : ''
+                }`}
+              >
                 <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 block">
                   Com pendências
                 </span>
                 <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {overview.withPending}
                 </span>
-              </div>
-              <div className="py-2 lg:py-0 lg:px-4">
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQuickFilter((prev) => (prev === 'overdue' ? 'all' : 'overdue'))
+                }
+                className={`py-2 lg:py-0 lg:px-4 text-left transition hover:opacity-85 ${
+                  quickFilter === 'overdue' ? 'underline decoration-rose-500 decoration-2 underline-offset-4' : ''
+                }`}
+              >
                 <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300 block">
                   SLA vencido
                 </span>
                 <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {overview.withOverdue}
                 </span>
-              </div>
-              <div className="py-2 lg:py-0 lg:pl-4">
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setQuickFilter((prev) => (prev === 'balance' ? 'all' : 'balance'))
+                }
+                className={`py-2 lg:py-0 lg:pl-4 text-left transition hover:opacity-85 ${
+                  quickFilter === 'balance' ? 'underline decoration-emerald-500 decoration-2 underline-offset-4' : ''
+                }`}
+              >
                 <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 block">
                   Saldo livre créditos
                 </span>
                 <span className="text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                   {formatCurrency(overview.totalAvailableCredit)}
                 </span>
-              </div>
+              </button>
             </div>
 
             <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
@@ -607,17 +648,34 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
                           <span className="truncate">
                             <span className="font-semibold">WhatsApp:</span> {b.whatsapp}
                           </span>
-                          {waHref && (
-                            <a
-                              href={waHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Abrir conversa no WhatsApp"
-                              className="text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0 font-semibold"
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyContact(`wa-${b.id}`, b.whatsapp, 'WhatsApp')
+                              }
+                              title="Copiar WhatsApp"
+                              aria-label={`Copiar WhatsApp de ${b.name}`}
+                              className="text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 transition"
                             >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </a>
-                          )}
+                              {copiedContactKey === `wa-${b.id}` ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            {waHref && (
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Abrir conversa no WhatsApp"
+                                className="text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 font-semibold"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </span>
                         </p>
                       )}
                       {b.email && (
@@ -625,15 +683,32 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
                           <span className="truncate">
                             <span className="font-semibold">E-mail:</span> {b.email}
                           </span>
-                          {hasEmail && (
-                            <a
-                              href={`mailto:${encodeURIComponent(b.email)}`}
-                              title="Enviar e-mail"
-                              className="text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 shrink-0 font-semibold"
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyContact(`em-${b.id}`, b.email, 'E-mail')
+                              }
+                              title="Copiar E-mail"
+                              aria-label={`Copiar e-mail de ${b.name}`}
+                              className="text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 transition"
                             >
-                              <Mail className="w-3.5 h-3.5" />
-                            </a>
-                          )}
+                              {copiedContactKey === `em-${b.id}` ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            {hasEmail && (
+                              <a
+                                href={`mailto:${encodeURIComponent(b.email)}`}
+                                title="Enviar e-mail"
+                                className="text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 font-semibold"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </span>
                         </p>
                       )}
                       {b.website && (
@@ -701,6 +776,13 @@ export const BrandsTab: React.FC<BrandsTabProps> = ({
                   </div>
 
                   <div className="pt-3 border-t border-slate-300/40 dark:border-white/10 space-y-3">
+                    {creditSummary.availableBalance > 0.01 && (
+                      <div className="px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-400/25 flex items-center justify-between gap-2 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        <span>Crédito parado para abater</span>
+                        <span>{formatCurrency(creditSummary.availableBalance)}</span>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
                       <div>
                         <span className="text-slate-500 block text-[11px]">Aprovadas</span>

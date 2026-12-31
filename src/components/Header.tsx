@@ -133,7 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 no-print">
-      <div className="max-w-7xl mx-auto liquid-glass px-3.5 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3 md:gap-6">
+      <div className="max-w-[1440px] mx-auto liquid-glass px-3.5 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3 md:gap-6">
         {/* Zone 1: Brand Mark */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <BrandLogo className="w-8 h-8 shrink-0" />

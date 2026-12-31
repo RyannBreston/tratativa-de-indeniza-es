@@ -119,7 +119,7 @@ service cloud.firestore {
           'uid', 'displayName', 'email', 'photoUrl', 'storeName', 'roleTitle', 'theme', 'stores', 'activeTeamId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
-        data.uid == request.auth.uid &&
+        (data.uid == request.auth.uid || isAdmin()) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
@@ -141,7 +141,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && (data.ownerId == request.auth.uid || isAdmin()))) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         (!('setaCode' in data) || (data.setaCode is string && data.setaCode.size() <= 40)) &&
         (!('cnpj' in data) || (data.cnpj is string && data.cnpj.size() <= 32)) &&
@@ -307,9 +307,9 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && (data.ownerId == request.auth.uid || isAdmin()))) &&
         isValidId(data.claimId) &&
-        data.kind is string && (data.kind == 'photo' || data.kind == 'nfd') &&
+        data.kind is string && (data.kind == 'photo' || data.kind == 'nfd' || data.kind == 'payment') &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
         data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
         data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 780000 &&
@@ -322,7 +322,7 @@ service cloud.firestore {
         data.keys().hasOnly(['id', 'ownerId', 'teamId', 'brandId', 'amount', 'date', 'ref', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && data.ownerId == request.auth.uid)) &&
+        (isTeamScope ? ('teamId' in data && isValidId(data.teamId)) : (!('teamId' in data) && (data.ownerId == request.auth.uid || isAdmin()))) &&
         isValidId(data.brandId) &&
         data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
         data.date is string && data.date.size() >= 1 && data.date.size() <= 20 &&
@@ -403,21 +403,32 @@ service cloud.firestore {
         isValidInviteCode(inviteCode) &&
         isValidTeamInvite(incoming()) &&
         incoming().code == inviteCode &&
-        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isTeamOwner(incoming().teamId);
+        (
+          (incoming().ownerId == request.auth.uid && isTeamOwner(incoming().teamId)) ||
+          (
+            isAdmin() &&
+            exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+            incoming().ownerId == get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId
+          )
+        );
 
       allow update: if isVerified() &&
         isValidInviteCode(inviteCode) &&
         isValidTeamInvite(incoming()) &&
         incoming().code == existing().code &&
         incoming().teamId == existing().teamId &&
-        incoming().ownerId == existing().ownerId &&
+        (incoming().ownerId == existing().ownerId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (existing().ownerId == request.auth.uid || isAdmin()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'teamName', 'updatedAt']);
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'teamName', 'updatedAt'])
+          )
+        );
 
       allow delete: if isVerified() && isValidInviteCode(inviteCode) &&
         (existing().ownerId == request.auth.uid || isAdmin());
@@ -643,7 +654,7 @@ service cloud.firestore {
         isVerified() &&
         isValidTeam(incoming()) &&
         incoming().id == existing().id &&
-        incoming().ownerId == existing().ownerId &&
+        (incoming().ownerId == existing().ownerId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
@@ -732,7 +743,6 @@ service cloud.firestore {
 
         allow create: if isValidId(teamId) && isValidId(memberUid) &&
           isVerified() &&
-          isOwner(memberUid) &&
           isValidTeamMember(incoming()) &&
           incoming().uid == memberUid &&
           incoming().teamId == teamId &&
@@ -740,16 +750,26 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             (
-              incoming().role == 'owner' &&
-              isTeamOwner(teamId)
+              isAdmin() &&
+              exists(/databases/$(database)/documents/teams/$(teamId)) &&
+              (incoming().role == 'member' || incoming().role == 'admin')
             ) ||
             (
-              incoming().role == 'member' &&
-              ('inviteCode' in incoming()) &&
-              !('allowedStores' in incoming()) &&
-              exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)) &&
-              get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId &&
-              get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.active == true
+              isOwner(memberUid) &&
+              (
+                (
+                  incoming().role == 'owner' &&
+                  isTeamOwner(teamId)
+                ) ||
+                (
+                  incoming().role == 'member' &&
+                  ('inviteCode' in incoming()) &&
+                  !('allowedStores' in incoming()) &&
+                  exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)) &&
+                  get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId &&
+                  get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.active == true
+                )
+              )
             )
           );
 

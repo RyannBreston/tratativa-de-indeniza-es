@@ -73,6 +73,7 @@ import {
   subscribeTeamWorkspace,
   syncLocalWorkspaceToCloud,
   updateClaimNfdInCloud,
+  updateClaimPaymentFileInCloud,
   updateClaimPhotosInCloud,
   updateClaimPhysicalStatusInCloud,
   updateClaimStatusInCloud,
@@ -159,6 +160,7 @@ const DEFAULT_USER_PROFILE: UserProfileData = {
 };
 
 const THEME_PREF_KEY = 'tratativa_theme_pref_v1';
+const VIEW_MODE_PREF_KEY = 'tratativa_view_mode_pref_v1';
 
 export default function App() {
   // Auth & User State
@@ -201,7 +203,22 @@ export default function App() {
   const [brandFilter, setBrandFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_MODE_PREF_KEY);
+      if (saved === 'grid' || saved === 'table' || saved === 'kanban') return saved;
+      return window.innerWidth >= 1280 ? 'table' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VIEW_MODE_PREF_KEY, viewMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [viewMode]);
   const [reportStatusFilter, setReportStatusFilter] = useState('ALL');
 
   // Modals State
@@ -240,6 +257,7 @@ export default function App() {
     payload: ClaimFormPayload;
     editingId: string | null;
     duplicateClaim: Claim;
+    keepOpenForNext?: boolean;
   } | null>(null);
 
   // Toasts & Scroll Top
@@ -407,6 +425,7 @@ export default function App() {
                     ? cloudClaim.photos
                     : localMatch.photos,
                 nfdFile: cloudClaim.nfdFile || localMatch.nfdFile,
+                paymentFile: cloudClaim.paymentFile || localMatch.paymentFile || null,
                 timeline:
                   cloudClaim.timeline.length > 0
                     ? cloudClaim.timeline
@@ -886,6 +905,27 @@ export default function App() {
     [claims, detailClaimId]
   );
 
+  const orderedDetailClaimIds = useMemo(() => {
+    return [...claims]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .map((c) => c.id);
+  }, [claims]);
+
+  const detailClaimIndex = useMemo(() => {
+    if (!detailClaimId) return -1;
+    return orderedDetailClaimIds.indexOf(detailClaimId);
+  }, [orderedDetailClaimIds, detailClaimId]);
+
+  const handleNavigateDetailPrev = useCallback(() => {
+    if (detailClaimIndex <= 0) return;
+    setDetailClaimId(orderedDetailClaimIds[detailClaimIndex - 1]);
+  }, [detailClaimIndex, orderedDetailClaimIds]);
+
+  const handleNavigateDetailNext = useCallback(() => {
+    if (detailClaimIndex < 0 || detailClaimIndex >= orderedDetailClaimIds.length - 1) return;
+    setDetailClaimId(orderedDetailClaimIds[detailClaimIndex + 1]);
+  }, [detailClaimIndex, orderedDetailClaimIds]);
+
   const workspaceTarget = useMemo<WorkspaceTarget | null>(() => {
     if (!firebaseUser?.uid) return null;
     if (effectiveTeamId) {
@@ -1138,7 +1178,11 @@ export default function App() {
     }
   };
 
-  const commitSaveClaim = (payload: ClaimFormPayload, editingId: string | null) => {
+  const commitSaveClaim = (
+    payload: ClaimFormPayload,
+    editingId: string | null,
+    keepOpenForNext = false
+  ) => {
     const actorName = userProfile.displayName || undefined;
     if (editingId) {
       const target = claims.find((c) => c.id === editingId);
@@ -1187,7 +1231,18 @@ export default function App() {
           .then(handleAttachmentSyncResult)
           .catch((err) => syncErrorToast('Salvar tratativa', err));
       }
-      showToast(`Tratativa ${protocol} salva com sucesso!`, 'success');
+      showToast(
+        keepOpenForNext
+          ? `Tratativa ${protocol} salva! Pronta para lançar a próxima.`
+          : `Tratativa ${protocol} salva com sucesso!`,
+        'success'
+      );
+    }
+    if (keepOpenForNext && !editingId) {
+      setEditingClaimId(null);
+      setDuplicateClaimDraft(null);
+      setNewlyCreatedBrandId(null);
+      return;
     }
     setIsClaimModalOpen(false);
     setEditingClaimId(null);
@@ -1203,18 +1258,19 @@ export default function App() {
 
   const handleClaimFormSubmit = (
     payload: ClaimFormPayload,
-    editingId: string | null
-  ) => {
+    editingId: string | null,
+    keepOpenForNext = false
+  ): boolean => {
     if (editingId) {
       const existingClaim = claims.find((c) => c.id === editingId);
       if (existingClaim && !canEditClaim(existingClaim)) {
         warnReadOnlyStore(existingClaim.storeName);
-        return;
+        return false;
       }
     }
     if (!canEditStoreName(payload.storeName)) {
       warnReadOnlyStore(payload.storeName);
-      return;
+      return false;
     }
     const normSeta = (payload.setaCode || '').trim().toUpperCase();
     const normNfd = (payload.nfdNumber || '').trim().toUpperCase();
@@ -1236,11 +1292,17 @@ export default function App() {
     });
 
     if (duplicate) {
-      setPendingDuplicateSave({ payload, editingId, duplicateClaim: duplicate });
-      return;
+      setPendingDuplicateSave({
+        payload,
+        editingId,
+        duplicateClaim: duplicate,
+        keepOpenForNext,
+      });
+      return false;
     }
 
-    commitSaveClaim(payload, editingId);
+    commitSaveClaim(payload, editingId, keepOpenForNext);
+    return true;
   };
 
   const appendTimelineEntry = (claimId: string, text: string) => {
@@ -1573,6 +1635,62 @@ export default function App() {
         .catch((err) => syncErrorToast('Anexar NFD', err));
     }
     showToast(`NFD "${nfdFile.name}" vinculada com sucesso!`, 'success');
+  };
+
+  const handleAttachPaymentFileToClaim = (claimId: string, paymentFile: NfdFile) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Comprovante de pagamento (PIX/duplicata) anexado: ${paymentFile.name}${actorName ? ` por ${actorName}` : ''}.`,
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      paymentFile,
+      timeline,
+      updatedByName: actorName,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void updateClaimPaymentFileInCloud(workspaceTarget, updatedClaim, actorName)
+        .then(handleAttachmentSyncResult)
+        .catch((err) => syncErrorToast('Anexar comprovante', err));
+    }
+    showToast(`Comprovante "${paymentFile.name}" anexado com sucesso!`, 'success');
+  };
+
+  const handleRemovePaymentFileFromClaim = (claimId: string) => {
+    const target = claims.find((c) => c.id === claimId);
+    if (!target || !target.paymentFile) return;
+    if (!canEditClaim(target)) {
+      warnReadOnlyStore(target.storeName);
+      return;
+    }
+    const actorName = userProfile.displayName || undefined;
+    const timeline = Array.isArray(target.timeline) ? [...target.timeline] : [];
+    timeline.unshift({
+      at: formatNowTimestampBR(),
+      text: `Comprovante de pagamento removido${actorName ? ` por ${actorName}` : ''}.`,
+    });
+    const updatedClaim: Claim = {
+      ...target,
+      paymentFile: null,
+      timeline,
+      updatedByName: actorName,
+    };
+    setClaims((prev) => prev.map((c) => (c.id === claimId ? updatedClaim : c)));
+    if (workspaceTarget) {
+      void updateClaimPaymentFileInCloud(workspaceTarget, updatedClaim, actorName)
+        .then(handleAttachmentSyncResult)
+        .catch((err) => syncErrorToast('Remover comprovante', err));
+    }
+    showToast('Comprovante de pagamento removido.', 'info');
   };
 
   const handleAddPhotosToClaim = (claimId: string, newPhotos: ClaimPhoto[]) => {
@@ -2840,7 +2958,7 @@ export default function App() {
         onOpenDevOwnerPanel={() => setIsDevOwnerModalOpen(true)}
       />
 
-      <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">
+      <main className="max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">
         {inspectedTeamId && isGlobalDevOwner && (
           <div className="liquid-glass px-4 py-2.5 border border-sky-400/45 bg-sky-500/12 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
             <div className="flex items-center gap-2 min-w-0 text-sky-900 dark:text-sky-100">
@@ -2913,6 +3031,7 @@ export default function App() {
             onKanbanStatusDrop={handleKanbanDrop}
             onBulkStatusChange={handleBulkStatusChange}
             focusDeleteRequestsNonce={focusDeleteRequestsNonce}
+            onNotify={showToast}
           />
         )}
 
@@ -3063,6 +3182,19 @@ export default function App() {
         onQuickPhysicalStatusChange={handleQuickPhysicalStatusChange}
         onQuickPaymentChange={handleQuickPaymentChange}
         onAttachNfd={handleAttachNfdToClaim}
+        onAttachPaymentFile={handleAttachPaymentFileToClaim}
+        onRemovePaymentFile={handleRemovePaymentFileFromClaim}
+        onNavigatePrev={detailClaimIndex > 0 ? handleNavigateDetailPrev : undefined}
+        onNavigateNext={
+          detailClaimIndex >= 0 && detailClaimIndex < orderedDetailClaimIds.length - 1
+            ? handleNavigateDetailNext
+            : undefined
+        }
+        positionLabel={
+          detailClaimIndex >= 0 && orderedDetailClaimIds.length > 1
+            ? `${detailClaimIndex + 1} / ${orderedDetailClaimIds.length}`
+            : undefined
+        }
         onAddPhotos={handleAddPhotosToClaim}
         onRemovePhoto={handleRemovePhotoFromClaim}
         onAppendTimeline={appendTimelineEntry}
@@ -3140,9 +3272,9 @@ export default function App() {
         onClose={() => setPendingDuplicateSave(null)}
         onConfirmForce={() => {
           if (pendingDuplicateSave) {
-            const { payload, editingId } = pendingDuplicateSave;
+            const { payload, editingId, keepOpenForNext } = pendingDuplicateSave;
             setPendingDuplicateSave(null);
-            commitSaveClaim(payload, editingId);
+            commitSaveClaim(payload, editingId, keepOpenForNext);
           }
         }}
       />
@@ -3205,7 +3337,7 @@ export default function App() {
       <div id="singlePrintDocumentContainer" className="hidden" />
 
       {/* Footer */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 md:pb-8 mt-6 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
+      <footer className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 md:pb-8 mt-6 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <span className="font-medium text-slate-600 dark:text-slate-300">
             Tratativa de Indenizações
@@ -3308,9 +3440,14 @@ export default function App() {
         onClose={() => setIsShortcutsModalOpen(false)}
       />
 
-      {isGlobalDevOwner && (
+      {isGlobalDevOwner && firebaseUser && (
         <DevOwnerPanelModal
           isOpen={isDevOwnerModalOpen}
+          currentUser={{
+            uid: firebaseUser.uid,
+            displayName: userProfile.displayName || firebaseUser.displayName || 'DEV',
+            email: userProfile.email || firebaseUser.email || '',
+          }}
           inspectedTeamId={inspectedTeamId}
           activeTeamId={userProfile.activeTeamId || ''}
           onClose={() => setIsDevOwnerModalOpen(false)}

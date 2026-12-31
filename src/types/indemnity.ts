@@ -84,6 +84,7 @@ export interface Claim {
   paymentRef: string;
   nfdNumber: string;
   nfdFile: NfdFile | null;
+  paymentFile?: NfdFile | null;
   notes: string;
   photos: ClaimPhoto[];
   timeline: TimelineEntry[];

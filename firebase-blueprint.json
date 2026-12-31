@@ -341,7 +341,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["photo", "nfd"]
+          "enum": ["photo", "nfd", "payment"]
         },
         "name": {
           "type": "string",

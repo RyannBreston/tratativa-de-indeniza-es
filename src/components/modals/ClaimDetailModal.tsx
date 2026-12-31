@@ -17,6 +17,10 @@ import {
   ImagePlus,
   Lock,
   Trash2,
+  ChevronLeft,
+  ChevronRight,
+  Paperclip,
+  Loader2,
 } from 'lucide-react';
 import {
   CLAIM_STATUSES,
@@ -57,6 +61,11 @@ interface ClaimDetailModalProps {
   onQuickPhysicalStatusChange: (claimId: string, physicalStatus: string) => void;
   onQuickPaymentChange: (claimId: string, paymentMethod: string) => void;
   onAttachNfd: (claimId: string, nfdFile: NfdFile, nfdNumber?: string) => void;
+  onAttachPaymentFile?: (claimId: string, file: NfdFile) => void;
+  onRemovePaymentFile?: (claimId: string) => void;
+  onNavigatePrev?: () => void;
+  onNavigateNext?: () => void;
+  positionLabel?: string;
   onAddPhotos?: (claimId: string, newPhotos: ClaimPhoto[]) => void;
   onRemovePhoto?: (claimId: string, photoId: string) => void;
   onAppendTimeline: (claimId: string, text: string) => void;
@@ -88,6 +97,11 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   onQuickPhysicalStatusChange,
   onQuickPaymentChange,
   onAttachNfd,
+  onAttachPaymentFile,
+  onRemovePaymentFile,
+  onNavigatePrev,
+  onNavigateNext,
+  positionLabel,
   onAddPhotos,
   onRemovePhoto,
   onAppendTimeline,
@@ -105,7 +119,37 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   const [isDeleteRequestFormOpen, setIsDeleteRequestFormOpen] = useState(false);
   const [deleteReasonInput, setDeleteReasonInput] = useState('');
   const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
+  const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
+  const [isUploadingPayment, setIsUploadingPayment] = useState(false);
   const dialogRef = useModalA11y<HTMLDivElement>(Boolean(claim));
+
+  React.useEffect(() => {
+    setConfirmDeletePhotoId(null);
+    setIsDeleteRequestFormOpen(false);
+    setDeleteReasonInput('');
+  }, [claim?.id]);
+
+  React.useEffect(() => {
+    if (!claim || (!onNavigatePrev && !onNavigateNext)) return;
+    const handleNavKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown') {
+        if (onNavigateNext) {
+          e.preventDefault();
+          onNavigateNext();
+        }
+      } else if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp') {
+        if (onNavigatePrev) {
+          e.preventDefault();
+          onNavigatePrev();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleNavKey);
+    return () => window.removeEventListener('keydown', handleNavKey);
+  }, [claim, onNavigatePrev, onNavigateNext]);
 
   if (!claim) return null;
 
@@ -178,12 +222,82 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
     setTimelineNote('');
   };
 
+  const handlePaymentReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onAttachPaymentFile) return;
+    if (file.size > 8 * 1024 * 1024) {
+      onNotify('O comprovante deve ter no máximo 8 MB.', 'warning');
+      return;
+    }
+    setIsUploadingPayment(true);
+    try {
+      let dataUrl = '';
+      let mimeType = file.type || 'application/octet-stream';
+      if (file.type.startsWith('image/')) {
+        dataUrl = await compressImageFile(file, 1100, 0.8);
+        mimeType = 'image/jpeg';
+      } else {
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => resolve(String(ev.target?.result || ''));
+          reader.onerror = () => reject(new Error('Falha ao ler o arquivo'));
+          reader.readAsDataURL(file);
+        });
+      }
+      if (!dataUrl) {
+        onNotify('Não foi possível ler o comprovante selecionado.', 'error');
+        return;
+      }
+      onAttachPaymentFile(claim.id, {
+        name: file.name,
+        type: mimeType,
+        dataUrl,
+      });
+    } catch {
+      onNotify('Não foi possível processar o comprovante.', 'error');
+    } finally {
+      setIsUploadingPayment(false);
+    }
+  };
+
+  const handleDetailPhotosSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).filter((f) =>
+      f.type.startsWith('image/')
+    );
+    e.target.value = '';
+    if (files.length === 0 || !onAddPhotos) return;
+    setIsCompressingPhotos(true);
+    try {
+      const results = await Promise.allSettled(
+        files.map(async (f, idx) => {
+          const dataUrl = await compressImageFile(f, 960, 0.76);
+          return {
+            id: `ph-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            name: f.name,
+            dataUrl,
+          } satisfies ClaimPhoto;
+        })
+      );
+      const processed = results
+        .filter((r): r is PromiseFulfilledResult<ClaimPhoto> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      if (processed.length > 0) {
+        onAddPhotos(claim.id, processed);
+      } else {
+        onNotify('Não foi possível processar as imagens selecionadas.', 'warning');
+      }
+    } finally {
+      setIsCompressingPhotos(false);
+    }
+  };
+
   return (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-md overflow-y-auto"
+      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 lg:p-0 lg:items-stretch lg:justify-end bg-slate-950/55 backdrop-blur-md overflow-y-auto lg:overflow-hidden"
     >
       <div
         ref={dialogRef}
@@ -191,11 +305,11 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         aria-modal="true"
         aria-label={`Detalhes da tratativa ${claim.protocol}`}
         tabIndex={-1}
-        className="liquid-glass-modal modal-panel-animate w-full max-w-2xl p-6 sm:p-7 my-auto space-y-5 outline-none"
+        className="liquid-glass-modal drawer-panel-animate w-full max-w-2xl lg:max-w-[660px] lg:h-full lg:max-h-screen lg:rounded-none lg:rounded-l-[26px] lg:border-r-0 lg:border-y-0 my-auto lg:my-0 flex flex-col lg:overflow-hidden outline-none"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-300/40 dark:border-white/10">
-          <div>
+        <div className="lg:sticky lg:top-0 lg:z-10 flex items-start justify-between gap-3 px-5 pt-2 pb-4 sm:px-7 sm:pt-6 border-b border-slate-300/40 dark:border-white/10 lg:bg-white/75 lg:dark:bg-slate-950/75 lg:backdrop-blur-xl lg:rounded-tl-[26px] shrink-0">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-300">
                 {claim.protocol}
@@ -253,15 +367,49 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar modal"
-            className="p-2 rounded-full hover:bg-slate-500/10 transition shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {(onNavigatePrev || onNavigateNext || positionLabel) && (
+              <div className="hidden sm:flex items-center gap-0.5 mr-1 px-1 py-0.5 rounded-xl bg-slate-500/10 border border-slate-300/35 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={onNavigatePrev}
+                  disabled={!onNavigatePrev}
+                  title="Tratativa anterior (↑ ou K)"
+                  aria-label="Tratativa anterior"
+                  className="p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-white/10 transition disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                {positionLabel && (
+                  <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 px-1 tabular-nums">
+                    {positionLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onNavigateNext}
+                  disabled={!onNavigateNext}
+                  title="Próxima tratativa (↓ ou J)"
+                  aria-label="Próxima tratativa"
+                  className="p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-white/10 transition disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar modal"
+              className="p-2 rounded-full hover:bg-slate-500/10 transition shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
+
+        {/* Scrollable Body */}
+        <div className="px-6 py-5 sm:px-7 space-y-5 flex-1 lg:overflow-y-auto">
 
         {!canEditStore && (
           <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-center gap-2">
@@ -495,7 +643,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         </div>
 
         {/* Financial Payment */}
-        <div className="p-4 rounded-2xl bg-emerald-500/8 border border-emerald-400/25 space-y-2.5">
+        <div className="p-4 rounded-2xl bg-emerald-500/8 border border-emerald-400/25 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 block">
@@ -522,6 +670,68 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="pt-2.5 border-t border-emerald-400/20 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                <span>Comprovante (PIX / Duplicata)</span>
+              </span>
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 block truncate max-w-[260px]">
+                {claim.paymentFile
+                  ? claim.paymentFile.name
+                  : 'Nenhum comprovante anexado ainda.'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {claim.paymentFile && (
+                <>
+                  <a
+                    href={claim.paymentFile.dataUrl}
+                    download={claim.paymentFile.name}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="apple-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  >
+                    Abrir comprovante
+                  </a>
+                  {canEditStore && onRemovePaymentFile && (
+                    <button
+                      type="button"
+                      onClick={() => onRemovePaymentFile(claim.id)}
+                      title="Remover comprovante"
+                      aria-label="Remover comprovante"
+                      className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </>
+              )}
+              {canEditStore && onAttachPaymentFile && (
+                <label
+                  className={`apple-btn-primary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 ${
+                    isUploadingPayment ? 'opacity-70 pointer-events-none' : 'cursor-pointer'
+                  }`}
+                >
+                  {isUploadingPayment && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>
+                    {isUploadingPayment
+                      ? 'Enviando...'
+                      : claim.paymentFile
+                        ? 'Substituir'
+                        : '+ Anexar comprovante'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    className="hidden"
+                    onChange={handlePaymentReceiptUpload}
+                  />
+                </label>
+              )}
+            </div>
           </div>
         </div>
 
@@ -592,7 +802,17 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
             </div>
             {canEditStore && onAddPhotos && (
               <div className="flex items-center gap-2">
-                <label className="apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                {isCompressingPhotos && (
+                  <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 inline-flex items-center gap-1">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Comprimindo...</span>
+                  </span>
+                )}
+                <label
+                  className={`apple-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ${
+                    isCompressingPhotos ? 'opacity-65 pointer-events-none' : 'cursor-pointer'
+                  }`}
+                >
                   <Camera className="w-3.5 h-3.5" />
                   <span>Câmera</span>
                   <input
@@ -600,30 +820,14 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={async (e) => {
-                      const files = Array.from(e.target.files || []).filter((f) =>
-                        f.type.startsWith('image/')
-                      );
-                      e.target.value = '';
-                      if (files.length === 0) return;
-                      const processed: ClaimPhoto[] = [];
-                      for (const f of files) {
-                        try {
-                          const dataUrl = await compressImageFile(f, 960, 0.76);
-                          processed.push({
-                            id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                            name: f.name,
-                            dataUrl,
-                          });
-                        } catch {
-                          // ignore single broken image
-                        }
-                      }
-                      if (processed.length > 0) onAddPhotos(claim.id, processed);
-                    }}
+                    onChange={handleDetailPhotosSelected}
                   />
                 </label>
-                <label className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                <label
+                  className={`apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ${
+                    isCompressingPhotos ? 'opacity-65 pointer-events-none' : 'cursor-pointer'
+                  }`}
+                >
                   <ImagePlus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                   <span>Galeria</span>
                   <input
@@ -631,27 +835,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     accept="image/*"
                     multiple
                     className="hidden"
-                    onChange={async (e) => {
-                      const files = Array.from(e.target.files || []).filter((f) =>
-                        f.type.startsWith('image/')
-                      );
-                      e.target.value = '';
-                      if (files.length === 0) return;
-                      const processed: ClaimPhoto[] = [];
-                      for (const f of files) {
-                        try {
-                          const dataUrl = await compressImageFile(f, 960, 0.76);
-                          processed.push({
-                            id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                            name: f.name,
-                            dataUrl,
-                          });
-                        } catch {
-                          // ignore single broken image
-                        }
-                      }
-                      if (processed.length > 0) onAddPhotos(claim.id, processed);
-                    }}
+                    onChange={handleDetailPhotosSelected}
                   />
                 </label>
               </div>
@@ -848,8 +1032,10 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
           </div>
         )}
 
+        </div>
+
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-300/40 dark:border-white/10">
+        <div className="glass-sticky-footer lg:rounded-none lg:rounded-bl-[26px] flex flex-wrap items-center justify-between gap-2.5 px-6 pt-3.5 sm:px-7 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {canEditStore && (
               <button

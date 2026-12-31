@@ -19,6 +19,7 @@ import {
   ChevronUp,
   Eye,
   MessageCircle,
+  Copy,
   SlidersHorizontal,
   BarChart3,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import {
   type ViewMode,
 } from '../types/indemnity';
 import {
+  copyTextToClipboard,
   formatCurrency,
   getBrandById,
   getClaimLotAlertCount,
@@ -67,6 +69,7 @@ interface DashboardTabProps {
   onKanbanStatusDrop: (claimId: string, targetStatus: ClaimStatus) => void;
   onBulkStatusChange: (claimIds: string[], targetStatus: ClaimStatus) => void;
   focusDeleteRequestsNonce?: number;
+  onNotify?: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -94,6 +97,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onKanbanStatusDrop,
   onBulkStatusChange,
   focusDeleteRequestsNonce = 0,
+  onNotify,
 }) => {
   const [defectRankBrandId, setDefectRankBrandId] = useState<string>('ALL');
   const [originFilter, setOriginFilter] = useState<string>('ALL');
@@ -1042,6 +1046,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+            <span className="hidden xl:inline text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
+              <kbd className="px-1 py-0.5 rounded bg-slate-900/5 dark:bg-white/10 font-mono text-[10px]">/</kbd> buscar ·{' '}
+              <kbd className="px-1 py-0.5 rounded bg-slate-900/5 dark:bg-white/10 font-mono text-[10px]">N</kbd> nova ·{' '}
+              <kbd className="px-1 py-0.5 rounded bg-slate-900/5 dark:bg-white/10 font-mono text-[10px]">V</kbd> visão
+            </span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
               {hasActiveFilters
                 ? `${filteredClaims.length} de ${claims.length} tratativas`
@@ -1074,8 +1083,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* Quick Charge Queue for SLA Overdue Claims */}
       {overdueQueue.length > 0 && (
-        <div className="liquid-glass p-4 space-y-3 view-animate">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="liquid-glass p-4 space-y-3 border-rose-400/35 dark:border-rose-400/25 view-animate">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Clock className="w-4 h-4" />
@@ -1085,17 +1094,51 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   {overdueQueue.length} tratativa(s) com SLA vencido
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  Ordenadas por atraso para agilizar cobrança no WhatsApp.
+                  Cobrança rápida da mais atrasada ou resumo pronto para WhatsApp.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onSendWhatsApp(overdueQueue[0].claim.id)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Cobrar agora</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const totalOverdue = overdueQueue.reduce(
+                    (sum, item) => sum + (Number(item.claim.value) || 0),
+                    0
+                  );
+                  const lines = overdueQueue.map(
+                    ({ claim: c, brand, slaInfo }, idx) =>
+                      `${idx + 1}. ${c.protocol} · ${brand.name} · ${c.product} (${c.storeName || 'Loja Principal'}) — ${slaInfo.label} — ${formatCurrency(c.value)}`
+                  );
+                  const summary = `Tratativas com SLA vencido (${overdueQueue.length}) — Total: ${formatCurrency(totalOverdue)}\n\n${lines.join('\n')}`;
+                  void copyTextToClipboard(summary).then((ok) => {
+                    if (ok) {
+                      onNotify?.('Resumo das tratativas vencidas copiado!', 'success');
+                    } else {
+                      onNotify?.('Não foi possível copiar o resumo.', 'warning');
+                    }
+                  });
+                }}
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1"
+                title="Copiar lista de tratativas vencidas"
+              >
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Copiar lista</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setFilterSlaOverdueOnly(true)}
                 className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300"
               >
-                Filtrar todas
+                Filtrar
               </button>
               <button
                 type="button"
@@ -1291,7 +1334,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
             {filteredClaims.map((claim, idx) => (
               <ClaimCard
                 key={claim.id}

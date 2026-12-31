@@ -270,11 +270,16 @@ const ClaimCardInner: React.FC<ClaimCardProps> = ({
               e.stopPropagation();
               onSendWhatsApp(claim.id);
             }}
-            title="Cobrar no WhatsApp"
+            title={slaInfo.isOverdue ? 'Cobrar vencida no WhatsApp' : 'Cobrar no WhatsApp'}
             aria-label={`Cobrar ${claim.protocol} no WhatsApp`}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12 transition-colors"
+            className={
+              slaInfo.isOverdue
+                ? 'h-8 px-2.5 rounded-lg inline-flex items-center gap-1 bg-emerald-600/95 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 active:scale-95 transition-all'
+                : 'w-8 h-8 rounded-lg flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/12 transition-colors'
+            }
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className={slaInfo.isOverdue ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4'} />
+            {slaInfo.isOverdue && <span>Cobrar</span>}
           </button>
           <button
             type="button"

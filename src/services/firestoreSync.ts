@@ -288,6 +288,7 @@ function mapDocToClaim(id: string, raw: DocumentData): Claim {
     paymentRef: String(raw.paymentRef || ''),
     nfdNumber: String(raw.nfdNumber || ''),
     nfdFile: null,
+    paymentFile: null,
     notes: String(raw.notes || ''),
     photos: [],
     timeline:
@@ -329,7 +330,7 @@ export interface AttachmentSyncResult {
 
 export type HydratedAttachmentsMap = Map<
   string,
-  { photos: ClaimPhoto[]; nfdFile: NfdFile | null }
+  { photos: ClaimPhoto[]; nfdFile: NfdFile | null; paymentFile: NfdFile | null }
 >;
 
 export function buildAttachmentsMap(docs: Array<{ id: string; data: () => DocumentData }>): HydratedAttachmentsMap {
@@ -338,7 +339,7 @@ export function buildAttachmentsMap(docs: Array<{ id: string; data: () => Docume
     const raw = d.data();
     const claimId = String(raw.claimId || '');
     if (!claimId) continue;
-    const entry = map.get(claimId) || { photos: [], nfdFile: null };
+    const entry = map.get(claimId) || { photos: [], nfdFile: null, paymentFile: null };
     if (raw.kind === 'photo') {
       const originalPhotoId = String(raw.id || d.id).replace(/^att_ph_/, '');
       entry.photos.push({
@@ -349,6 +350,12 @@ export function buildAttachmentsMap(docs: Array<{ id: string; data: () => Docume
     } else if (raw.kind === 'nfd') {
       entry.nfdFile = {
         name: String(raw.name || 'NFD'),
+        type: String(raw.mimeType || 'application/octet-stream'),
+        dataUrl: String(raw.dataUrl || ''),
+      };
+    } else if (raw.kind === 'payment') {
+      entry.paymentFile = {
+        name: String(raw.name || 'Comprovante'),
         type: String(raw.mimeType || 'application/octet-stream'),
         dataUrl: String(raw.dataUrl || ''),
       };
@@ -373,7 +380,8 @@ export function hydrateClaimsWithAttachments(
         ? localMatch.photos
         : c.photos;
     const nfdFile = cloudAtt?.nfdFile || localMatch?.nfdFile || c.nfdFile;
-    return { ...c, photos, nfdFile };
+    const paymentFile = cloudAtt?.paymentFile || localMatch?.paymentFile || c.paymentFile || null;
+    return { ...c, photos, nfdFile, paymentFile };
   });
 }
 
@@ -973,6 +981,34 @@ export async function syncClaimAttachmentsToCloud(
     }
   }
 
+  if (claim.paymentFile && claim.paymentFile.dataUrl) {
+    const attId = sanitizeId(`att_pay_${safeClaimId}`, 'att_pay');
+    const compactPay = await ensureCompactDataUrl(claim.paymentFile.dataUrl, 720000);
+    if (!compactPay) {
+      skippedOversizedFiles.push(claim.paymentFile.name || 'Comprovante');
+    } else {
+      const mimeMatch = compactPay.match(/^data:([^;]+);/);
+      const payload: Record<string, unknown> = {
+        id: attId,
+        ownerId: safeOwnerId,
+        claimId: safeClaimId,
+        kind: 'payment',
+        name: clampNonEmptyStr(claim.paymentFile.name, 160, 'Comprovante'),
+        mimeType: clampNonEmptyStr(
+          mimeMatch?.[1] || claim.paymentFile.type,
+          120,
+          'application/octet-stream'
+        ),
+        dataUrl: compactPay,
+        updatedAt: serverTimestamp(),
+      };
+      if (target.kind === 'team') {
+        payload.teamId = sanitizeId(target.teamId, 'team');
+      }
+      desiredAttPayloads.push({ attId, payload });
+    }
+  }
+
   const desiredIdSet = new Set(desiredAttPayloads.map((item) => item.attId));
   const idsToDelete = Array.from(existingAttIds).filter((id) => !desiredIdSet.has(id));
 
@@ -1074,6 +1110,30 @@ export async function updateClaimNfdInCloud(
   const patch: Record<string, unknown> = {
     nfdNumber: clampStr(claim.nfdNumber, 40),
     hasNfdFile: Boolean(claim.nfdFile),
+    timeline: clampTimeline(claim.timeline),
+    updatedAt: serverTimestamp(),
+  };
+  const actor = clampStr(updatedByName ?? claim.updatedByName, 80);
+  if (actor) {
+    patch.updatedByName = actor;
+  }
+  try {
+    await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  return syncClaimAttachmentsToCloud(target, claim);
+}
+
+export async function updateClaimPaymentFileInCloud(
+  target: WorkspaceTarget,
+  claim: Claim,
+  updatedByName?: string
+): Promise<AttachmentSyncResult> {
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const safeId = sanitizeId(claim.id, 'claim');
+  const path = `${rootCol}/${rootId}/claims/${safeId}`;
+  const patch: Record<string, unknown> = {
     timeline: clampTimeline(claim.timeline),
     updatedAt: serverTimestamp(),
   };
@@ -1396,7 +1456,7 @@ export async function syncLocalWorkspaceToCloud(
   }
 
   for (const c of validClaims) {
-    if ((c.photos && c.photos.length > 0) || c.nfdFile) {
+    if ((c.photos && c.photos.length > 0) || c.nfdFile || c.paymentFile) {
       await syncClaimAttachmentsToCloud(target, c);
     }
   }
@@ -1834,10 +1894,15 @@ export interface DevTeamSummary {
   name: string;
   ownerId: string;
   inviteCode: string;
+  inviteActive: boolean | null;
   stores: string[];
   memberCount: number;
+  members: TeamMember[];
+  brandCount: number;
   claimCount: number;
+  pendingDeleteCount: number;
   totalValue: number;
+  statusCounts: Record<string, number>;
   updatedAtLabel: string;
 }
 
@@ -1846,8 +1911,23 @@ export interface DevUserSummary {
   displayName: string;
   email: string;
   storeName: string;
+  roleTitle: string;
+  stores: string[];
   activeTeamId: string;
   updatedAtLabel: string;
+}
+
+export interface DevDeleteRequestItem {
+  teamId: string;
+  teamName: string;
+  claimId: string;
+  protocol: string;
+  product: string;
+  storeName: string;
+  value: number;
+  requestedByName: string;
+  reason: string;
+  requestedAt: string;
 }
 
 function formatTimestampPtBr(raw: unknown): string {
@@ -1868,12 +1948,13 @@ function formatTimestampPtBr(raw: unknown): string {
 export async function loadDevOverviewFromCloud(): Promise<{
   teams: DevTeamSummary[];
   users: DevUserSummary[];
+  deleteRequests: DevDeleteRequestItem[];
 }> {
   const [teamsSnap, usersSnap] = await Promise.all([
     getDocs(query(collection(db, 'teams'), limit(50))).catch((error) =>
       handleFirestoreError(error, OperationType.LIST, 'teams')
     ),
-    getDocs(query(collection(db, 'users'), limit(100))).catch((error) =>
+    getDocs(query(collection(db, 'users'), limit(150))).catch((error) =>
       handleFirestoreError(error, OperationType.LIST, 'users')
     ),
   ]);
@@ -1886,46 +1967,559 @@ export async function loadDevOverviewFromCloud(): Promise<{
         displayName: String(data.displayName || 'Usuário'),
         email: String(data.email || ''),
         storeName: String(data.storeName || 'Loja Principal'),
+        roleTitle: String(data.roleTitle || 'Operador de Indenizações'),
+        stores: Array.isArray(data.stores)
+          ? data.stores.map((s) => String(s).trim()).filter(Boolean)
+          : [],
         activeTeamId: String(data.activeTeamId || ''),
         updatedAtLabel: formatTimestampPtBr(data.updatedAt),
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
 
+  const deleteRequests: DevDeleteRequestItem[] = [];
+
   const teams: DevTeamSummary[] = await Promise.all(
     teamsSnap.docs.map(async (d) => {
       const data = d.data();
       const teamId = String(data.id || d.id);
-      const [membersRes, claimsRes] = await Promise.all([
+      const teamName = String(data.name || 'Equipe da Loja');
+      const inviteCode = String(data.inviteCode || '');
+
+      const [membersRes, brandsRes, claimsRes, inviteRes] = await Promise.all([
         getDocs(query(collection(db, 'teams', teamId, 'members'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'teams', teamId, 'claims'), limit(300))).catch(() => null),
+        getDocs(query(collection(db, 'teams', teamId, 'brands'), limit(120))).catch(() => null),
+        getDocs(query(collection(db, 'teams', teamId, 'claims'), limit(400))).catch(() => null),
+        inviteCode
+          ? getDoc(doc(db, 'teamInvites', inviteCode)).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
-      const claimCount = claimsRes ? claimsRes.size : 0;
-      const totalValue = claimsRes
-        ? claimsRes.docs.reduce((sum, docSnap) => sum + (Number(docSnap.data().value) || 0), 0)
-        : 0;
+      const members: TeamMember[] = membersRes
+        ? membersRes.docs
+            .map((m): TeamMember => {
+              const md = m.data();
+              const role: TeamMember['role'] =
+                md.role === 'owner' || md.role === 'admin' ? md.role : 'member';
+              return {
+                uid: String(md.uid || m.id),
+                teamId: String(md.teamId || teamId),
+                displayName: String(md.displayName || 'Membro'),
+                email: String(md.email || ''),
+                photoUrl: typeof md.photoUrl === 'string' ? md.photoUrl : undefined,
+                role,
+                allowedStores: Array.isArray(md.allowedStores)
+                  ? md.allowedStores.map((s) => String(s).trim()).filter(Boolean)
+                  : [],
+              };
+            })
+            .sort((a, b) => {
+              const order: Record<TeamMember['role'], number> = { owner: 0, admin: 1, member: 2 };
+              if (order[a.role] !== order[b.role]) return order[a.role] - order[b.role];
+              return a.displayName.localeCompare(b.displayName, 'pt-BR');
+            })
+        : [];
+
+      const statusCounts: Record<string, number> = {};
+      let claimCount = 0;
+      let pendingDeleteCount = 0;
+      let totalValue = 0;
+
+      if (claimsRes) {
+        claimCount = claimsRes.size;
+        claimsRes.docs.forEach((docSnap) => {
+          const cd = docSnap.data();
+          totalValue += Number(cd.value) || 0;
+          const status = String(cd.status || 'Em Análise');
+          statusCounts[status] = (statusCounts[status] || 0) + 1;
+          if (cd.deleteRequested === true) {
+            pendingDeleteCount += 1;
+            deleteRequests.push({
+              teamId,
+              teamName,
+              claimId: String(cd.id || docSnap.id),
+              protocol: String(cd.protocol || docSnap.id),
+              product: String(cd.product || 'Sem produto'),
+              storeName: String(cd.storeName || 'Loja Principal'),
+              value: Number(cd.value) || 0,
+              requestedByName: String(cd.deleteRequestedByName || 'Colaborador'),
+              reason: String(cd.deleteRequestReason || ''),
+              requestedAt: String(cd.deleteRequestedAt || ''),
+            });
+          }
+        });
+      }
+
+      const inviteActive: boolean | null =
+        inviteRes && inviteRes.exists() ? inviteRes.data().active === true : null;
 
       return {
         id: teamId,
-        name: String(data.name || 'Equipe da Loja'),
+        name: teamName,
         ownerId: String(data.ownerId || ''),
-        inviteCode: String(data.inviteCode || ''),
+        inviteCode,
+        inviteActive,
         stores:
           Array.isArray(data.stores) && data.stores.length > 0
             ? data.stores.map((s) => String(s).trim()).filter(Boolean)
             : ['Loja Principal'],
-        memberCount: membersRes ? membersRes.size : 0,
+        memberCount: members.length,
+        members,
+        brandCount: brandsRes ? brandsRes.size : 0,
         claimCount,
+        pendingDeleteCount,
         totalValue,
+        statusCounts,
         updatedAtLabel: formatTimestampPtBr(data.updatedAt),
       };
     })
   );
 
   teams.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  deleteRequests.sort((a, b) => (b.requestedAt || '').localeCompare(a.requestedAt || ''));
 
-  return { teams, users };
+  return { teams, users, deleteRequests };
+}
+
+export async function updateTeamNameInCloud(
+  teamId: string,
+  inviteCode: string,
+  newName: string
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const cleanName = clampNonEmptyStr(newName, 80, 'Equipe da Loja');
+  try {
+    await updateDoc(doc(db, 'teams', safeTeamId), {
+      name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `teams/${safeTeamId}`);
+  }
+  if (inviteCode) {
+    try {
+      const invRef = doc(db, 'teamInvites', inviteCode);
+      const snap = await getDoc(invRef);
+      if (snap.exists()) {
+        await updateDoc(invRef, {
+          teamName: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Non-fatal if invite doc needs separate sync
+    }
+  }
+}
+
+export async function setTeamInviteActiveInCloud(
+  team: Pick<DevTeamSummary, 'id' | 'name' | 'ownerId' | 'inviteCode'>,
+  active: boolean
+): Promise<void> {
+  if (!team.inviteCode) {
+    throw new Error('Esta equipe não possui código de convite configurado.');
+  }
+  const safeTeamId = sanitizeId(team.id, 'team');
+  const safeOwnerId = sanitizeId(team.ownerId, 'user');
+  const invRef = doc(db, 'teamInvites', team.inviteCode);
+  try {
+    const snap = await getDoc(invRef);
+    if (snap.exists()) {
+      await updateDoc(invRef, {
+        active,
+        teamName: clampNonEmptyStr(team.name, 80, 'Equipe da Loja'),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(invRef, {
+        code: team.inviteCode,
+        teamId: safeTeamId,
+        teamName: clampNonEmptyStr(team.name, 80, 'Equipe da Loja'),
+        ownerId: safeOwnerId,
+        active,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `teamInvites/${team.inviteCode}`);
+  }
+}
+
+export async function syncAllTeamInvitesInCloud(
+  teams: DevTeamSummary[]
+): Promise<{ synced: number; skipped: number }> {
+  let synced = 0;
+  let skipped = 0;
+  for (const team of teams) {
+    if (!team.inviteCode || !team.ownerId) {
+      skipped += 1;
+      continue;
+    }
+    const invRef = doc(db, 'teamInvites', team.inviteCode);
+    const snap = await getDoc(invRef).catch(() => null);
+    if (!snap || !snap.exists()) {
+      try {
+        await setDoc(invRef, {
+          code: team.inviteCode,
+          teamId: sanitizeId(team.id, 'team'),
+          teamName: clampNonEmptyStr(team.name, 80, 'Equipe da Loja'),
+          ownerId: sanitizeId(team.ownerId, 'user'),
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        synced += 1;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `teamInvites/${team.inviteCode}`);
+      }
+    } else if (snap.data().teamName !== team.name) {
+      try {
+        await updateDoc(invRef, {
+          teamName: clampNonEmptyStr(team.name, 80, 'Equipe da Loja'),
+          updatedAt: serverTimestamp(),
+        });
+        synced += 1;
+      } catch {
+        skipped += 1;
+      }
+    } else {
+      skipped += 1;
+    }
+  }
+  return { synced, skipped };
+}
+
+export async function renameTeamStoreAndMigrateClaims(
+  teamId: string,
+  oldName: string,
+  newName: string,
+  nextStores: string[]
+): Promise<number> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  await updateTeamStoresInCloud(safeTeamId, nextStores);
+  const claimsSnap = await getDocs(
+    query(collection(db, 'teams', safeTeamId, 'claims'), limit(400))
+  ).catch(() => null);
+  if (!claimsSnap) return 0;
+  const oldNorm = oldName.trim().toLowerCase();
+  const matchingIds = claimsSnap.docs
+    .filter((d) => String(d.data().storeName || '').trim().toLowerCase() === oldNorm)
+    .map((d) => d.id);
+  if (matchingIds.length === 0) return 0;
+  const target: WorkspaceTarget = { kind: 'team', teamId: safeTeamId, uid: '' };
+  await migrateClaimsStoreNameInCloud(target, matchingIds, newName);
+  return matchingIds.length;
+}
+
+export async function assignUserToTeamAsDev(
+  user: Pick<DevUserSummary, 'uid' | 'displayName' | 'email'>,
+  team: Pick<DevTeamSummary, 'id' | 'inviteCode'>,
+  role: 'admin' | 'member'
+): Promise<void> {
+  const safeTeamId = sanitizeId(team.id, 'team');
+  const safeUid = sanitizeId(user.uid, 'user');
+  const memberRef = doc(db, 'teams', safeTeamId, 'members', safeUid);
+  const existing = await getDoc(memberRef).catch(() => null);
+
+  try {
+    if (existing && existing.exists()) {
+      const existingRole = existing.data().role;
+      if (existingRole !== 'owner') {
+        await updateDoc(memberRef, {
+          role,
+          displayName: clampNonEmptyStr(user.displayName, 80, 'Membro'),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } else {
+      const payload: Record<string, unknown> = {
+        uid: safeUid,
+        teamId: safeTeamId,
+        displayName: clampNonEmptyStr(user.displayName, 80, 'Membro'),
+        email: clampNonEmptyStr(user.email, 160, 'sem-email@local'),
+        role,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (team.inviteCode) {
+        payload.inviteCode = team.inviteCode;
+      }
+      await setDoc(memberRef, payload);
+    }
+    await updateDoc(doc(db, 'users', safeUid), {
+      activeTeamId: safeTeamId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `teams/${safeTeamId}/members/${safeUid}`);
+  }
+}
+
+export async function detachUserFromTeamAsDev(
+  userUid: string,
+  teamId: string
+): Promise<void> {
+  const safeUid = sanitizeId(userUid, 'user');
+  if (teamId) {
+    const safeTeamId = sanitizeId(teamId, 'team');
+    const memberRef = doc(db, 'teams', safeTeamId, 'members', safeUid);
+    const snap = await getDoc(memberRef).catch(() => null);
+    if (snap && snap.exists() && snap.data().role !== 'owner') {
+      await deleteDoc(memberRef).catch(() => undefined);
+    }
+  }
+  try {
+    await updateDoc(doc(db, 'users', safeUid), {
+      activeTeamId: '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+  }
+}
+
+export async function updateUserAdminFieldsInCloud(
+  uid: string,
+  updates: { displayName: string; roleTitle: string; storeName: string }
+): Promise<void> {
+  const safeUid = sanitizeId(uid, 'user');
+  try {
+    await updateDoc(doc(db, 'users', safeUid), {
+      displayName: clampNonEmptyStr(updates.displayName, 80, 'Usuário'),
+      roleTitle: clampNonEmptyStr(updates.roleTitle, 50, 'Operador de Indenizações'),
+      storeName: clampNonEmptyStr(updates.storeName, 80, 'Loja Principal'),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+  }
+}
+
+export async function deleteUserProfileDocInCloud(uid: string): Promise<void> {
+  const safeUid = sanitizeId(uid, 'user');
+  try {
+    await deleteDoc(doc(db, 'users', safeUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${safeUid}`);
+  }
+}
+
+async function deleteSubcollectionDocs(pathSegments: [string, string, string]): Promise<void> {
+  const [col, id, sub] = pathSegments;
+  const snap = await getDocs(query(collection(db, col, id, sub), limit(450))).catch(() => null);
+  if (!snap || snap.empty) return;
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
+export async function deleteTeamWorkspaceInCloud(
+  teamId: string,
+  inviteCode?: string
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  try {
+    await Promise.all([
+      deleteSubcollectionDocs(['teams', safeTeamId, 'attachments']),
+      deleteSubcollectionDocs(['teams', safeTeamId, 'claims']),
+      deleteSubcollectionDocs(['teams', safeTeamId, 'brands']),
+      deleteSubcollectionDocs(['teams', safeTeamId, 'creditUsages']),
+      deleteSubcollectionDocs(['teams', safeTeamId, 'members']),
+    ]);
+    await deleteDoc(doc(db, 'teams', safeTeamId, 'private', 'security')).catch(() => undefined);
+    if (inviteCode) {
+      await deleteDoc(doc(db, 'teamInvites', inviteCode)).catch(() => undefined);
+    }
+    await deleteDoc(doc(db, 'teams', safeTeamId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `teams/${safeTeamId}`);
+  }
+}
+
+export async function createTeamAsDevInCloud(
+  devUser: { uid: string; displayName: string; email: string },
+  teamName: string,
+  initialStores: string[]
+): Promise<TeamInfo> {
+  const safeUid = sanitizeId(devUser.uid, 'user');
+  const teamId = `team_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const cleanName = clampNonEmptyStr(teamName, 80, 'Nova Equipe');
+  const inviteCode = generateInviteCode();
+  const teamStores = clampStores(initialStores.length > 0 ? initialStores : ['Loja Principal']);
+
+  try {
+    await setDoc(doc(db, 'teams', teamId), {
+      id: teamId,
+      name: cleanName,
+      ownerId: safeUid,
+      inviteCode,
+      stores: teamStores,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'teams', teamId, 'members', safeUid), {
+      uid: safeUid,
+      teamId,
+      displayName: clampNonEmptyStr(devUser.displayName, 80, 'Administrador'),
+      email: clampNonEmptyStr(devUser.email, 160, `${safeUid}@local.user`),
+      role: 'owner',
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'teamInvites', inviteCode), {
+      code: inviteCode,
+      teamId,
+      teamName: cleanName,
+      ownerId: safeUid,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'teams', teamId, 'private', 'security'), {
+      leaveAuthCode: generateInviteCode(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `teams/${teamId}`);
+  }
+
+  return {
+    id: teamId,
+    name: cleanName,
+    ownerId: safeUid,
+    inviteCode,
+    stores: teamStores,
+  };
+}
+
+export interface DevPersonalWorkspaceSummary {
+  uid: string;
+  brandCount: number;
+  claimCount: number;
+  creditUsageCount: number;
+  totalValue: number;
+  rawBackup: Record<string, unknown>;
+}
+
+export async function transferTeamOwnershipAsDev(
+  teamId: string,
+  inviteCode: string,
+  oldOwnerUid: string,
+  newOwnerUid: string
+): Promise<void> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const safeOld = sanitizeId(oldOwnerUid, 'user');
+  const safeNew = sanitizeId(newOwnerUid, 'user');
+  if (safeOld === safeNew) return;
+
+  try {
+    await updateDoc(doc(db, 'teams', safeTeamId), {
+      ownerId: safeNew,
+      updatedAt: serverTimestamp(),
+    });
+    if (inviteCode) {
+      const invRef = doc(db, 'teamInvites', inviteCode);
+      const invSnap = await getDoc(invRef).catch(() => null);
+      if (invSnap && invSnap.exists()) {
+        await updateDoc(invRef, {
+          ownerId: safeNew,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    const newMemberRef = doc(db, 'teams', safeTeamId, 'members', safeNew);
+    const oldMemberRef = doc(db, 'teams', safeTeamId, 'members', safeOld);
+    const [newSnap, oldSnap] = await Promise.all([
+      getDoc(newMemberRef).catch(() => null),
+      getDoc(oldMemberRef).catch(() => null),
+    ]);
+    if (newSnap && newSnap.exists()) {
+      await updateDoc(newMemberRef, { role: 'owner', updatedAt: serverTimestamp() });
+    }
+    if (oldSnap && oldSnap.exists()) {
+      await updateDoc(oldMemberRef, { role: 'admin', updatedAt: serverTimestamp() });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `teams/${safeTeamId}`);
+  }
+}
+
+export async function loadUserPersonalSummaryAsDev(
+  uid: string
+): Promise<DevPersonalWorkspaceSummary> {
+  const safeUid = sanitizeId(uid, 'user');
+  const [brandsSnap, claimsSnap, usagesSnap] = await Promise.all([
+    getDocs(query(collection(db, 'users', safeUid, 'brands'), limit(150))).catch(() => null),
+    getDocs(query(collection(db, 'users', safeUid, 'claims'), limit(350))).catch(() => null),
+    getDocs(query(collection(db, 'users', safeUid, 'creditUsages'), limit(200))).catch(() => null),
+  ]);
+
+  const brands = brandsSnap ? brandsSnap.docs.map((d) => d.data()) : [];
+  const claims = claimsSnap ? claimsSnap.docs.map((d) => d.data()) : [];
+  const creditUsages = usagesSnap ? usagesSnap.docs.map((d) => d.data()) : [];
+  const totalValue = claims.reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+
+  return {
+    uid: safeUid,
+    brandCount: brands.length,
+    claimCount: claims.length,
+    creditUsageCount: creditUsages.length,
+    totalValue,
+    rawBackup: {
+      exportedAt: new Date().toISOString(),
+      scope: 'personal',
+      uid: safeUid,
+      brands,
+      claims,
+      creditUsages,
+    },
+  };
+}
+
+export async function exportDevTeamBackupData(teamId: string): Promise<Record<string, unknown>> {
+  const safeTeamId = sanitizeId(teamId, 'team');
+  const [teamSnap, membersSnap, brandsSnap, claimsSnap, usagesSnap] = await Promise.all([
+    getDoc(doc(db, 'teams', safeTeamId)),
+    getDocs(query(collection(db, 'teams', safeTeamId, 'members'), limit(100))),
+    getDocs(query(collection(db, 'teams', safeTeamId, 'brands'), limit(200))),
+    getDocs(query(collection(db, 'teams', safeTeamId, 'claims'), limit(500))),
+    getDocs(query(collection(db, 'teams', safeTeamId, 'creditUsages'), limit(300))),
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    scope: 'team',
+    team: teamSnap.exists() ? teamSnap.data() : { id: safeTeamId },
+    members: membersSnap.docs.map((d) => d.data()),
+    brands: brandsSnap.docs.map((d) => d.data()),
+    claims: claimsSnap.docs.map((d) => d.data()),
+    creditUsages: usagesSnap.docs.map((d) => d.data()),
+  };
+}
+
+export async function exportDevGlobalBackupData(
+  teams: DevTeamSummary[],
+  users: DevUserSummary[]
+): Promise<Record<string, unknown>> {
+  const teamPayloads = await Promise.all(
+    teams.map((t) => exportDevTeamBackupData(t.id).catch(() => ({ id: t.id, error: true })))
+  );
+  return {
+    exportedAt: new Date().toISOString(),
+    scope: 'global',
+    totals: {
+      teams: teams.length,
+      users: users.length,
+      claims: teams.reduce((sum, t) => sum + t.claimCount, 0),
+      totalValue: teams.reduce((sum, t) => sum + t.totalValue, 0),
+    },
+    users,
+    teams: teamPayloads,
+  };
 }
 
 export async function findOwnedTeamId(ownerUid: string): Promise<string | null> {
@@ -1941,5 +2535,6 @@ export async function findOwnedTeamId(ownerUid: string): Promise<string | null> 
     return null;
   }
 }
+
 
 
