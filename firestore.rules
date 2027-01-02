@@ -94,28 +94,43 @@ service cloud.firestore {
         );
     }
 
+    function canEditLegacyStore(teamData, allowedStores, storeName) {
+      return teamData.get('stores', []) is list &&
+        teamData.get('stores', []).size() > 0 &&
+        teamData.get('stores', [])[0] in allowedStores &&
+        !(storeName in teamData.get('stores', []));
+    }
+
+    function canMemberEditStore(memberData, teamId, storeName) {
+      return memberData.get('role', '') in ['admin', 'owner'] ||
+        memberData.get('allowedStores', null) == null ||
+        (
+          memberData.get('allowedStores', null) is list &&
+          (
+            memberData.get('allowedStores', []).size() == 0 ||
+            storeName in memberData.get('allowedStores', []) ||
+            (
+              exists(/databases/$(database)/documents/teams/$(teamId)) &&
+              canEditLegacyStore(
+                get(/databases/$(database)/documents/teams/$(teamId)).data,
+                memberData.get('allowedStores', []),
+                storeName
+              )
+            )
+          )
+        );
+    }
+
     function canEditTeamStore(teamId, storeName) {
       return isTeamOwner(teamId) ||
         isTeamAdmin(teamId) ||
         isAdmin() ||
         (
           isTeamMember(teamId) &&
-          (
-            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', null) == null ||
-            (
-              get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', null) is list &&
-              (
-                get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []).size() == 0 ||
-                storeName in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []) ||
-                (
-                  exists(/databases/$(database)/documents/teams/$(teamId)) &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []) is list &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []).size() > 0 &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', [])[0] in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []) &&
-                  !(storeName in get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []))
-                )
-              )
-            )
+          canMemberEditStore(
+            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data,
+            teamId,
+            storeName
           )
         );
     }
@@ -882,9 +897,20 @@ service cloud.firestore {
 
         allow create: if isValidId(teamId) && isValidId(claimId) &&
           isVerified() &&
-          (isTeamMember(teamId) || isTeamOwner(teamId) || isAdmin()) &&
           isValidClaim(incoming(), true) &&
-          canEditTeamStore(teamId, incoming().storeName) &&
+          (
+            isTeamOwner(teamId) ||
+            isTeamAdmin(teamId) ||
+            isAdmin() ||
+            (
+              isTeamMember(teamId) &&
+              canMemberEditStore(
+                get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data,
+                teamId,
+                incoming().storeName
+              )
+            )
+          ) &&
           incoming().id == claimId &&
           incoming().teamId == teamId &&
           incoming().ownerId == request.auth.uid &&
