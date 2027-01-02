@@ -16,20 +16,21 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { ensureCompactDataUrl } from '../utils/storage';
-import type {
-  Brand,
-  Claim,
-  ClaimPhoto,
-  CreditUsage,
-  NfdFile,
-  TeamInfo,
-  TeamMember,
-  ThemeMode,
-  TimelineEntry,
-  UserProfileData,
-  WorkspaceTarget,
+import {
+  CLAIM_STATUSES,
+  type Brand,
+  type Claim,
+  type ClaimPhoto,
+  type CreditUsage,
+  type NfdFile,
+  type TeamInfo,
+  type TeamMember,
+  type ThemeMode,
+  type TimelineEntry,
+  type UserProfileData,
+  type WorkspaceTarget,
 } from '../types/indemnity';
 
 function sanitizeId(raw: string, fallbackPrefix: string): string {
@@ -79,6 +80,24 @@ function isTransientFirestoreError(error: unknown): boolean {
     msg.includes('network') ||
     msg.includes('offline')
   );
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return msg.includes('permission-denied') || msg.includes('permission_denied') || msg.includes('missing or insufficient permissions');
+}
+
+async function withAuthTokenRefreshRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    const currentUser = auth?.currentUser;
+    if (isPermissionDeniedError(error) && currentUser && currentUser.emailVerified) {
+      await currentUser.getIdToken(true).catch(() => undefined);
+      return await fn();
+    }
+    throw error;
+  }
 }
 
 async function withTransientRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -183,7 +202,7 @@ function toClaimPayload(
     value,
     originNfe: clampStr(claim.originNfe, 60),
     date: clampNonEmptyStr(claim.date, 20, new Date().toISOString().slice(0, 10)),
-    status: claim.status || 'Em Análise',
+    status: CLAIM_STATUSES.includes(claim.status) ? claim.status : 'Em Análise',
     physicalStatus: clampStr(claim.physicalStatus, 100),
     trackingCode: clampStr(claim.trackingCode, 80),
     reason: clampNonEmptyStr(claim.reason, 120, 'Defeito de fabricação'),
@@ -1057,16 +1076,18 @@ export async function saveClaimToCloud(
   const { safeId, payload } = toClaimPayload(target, claim, !isExisting, updatedByName);
   const path = `${rootCol}/${rootId}/claims/${safeId}`;
   try {
-    if (isExisting) {
-      const updatePayload = { ...payload };
-      delete updatePayload.id;
-      delete updatePayload.ownerId;
-      delete updatePayload.teamId;
-      delete updatePayload.protocol;
-      await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), updatePayload);
-    } else {
-      await setDoc(doc(db, rootCol, rootId, 'claims', safeId), payload);
-    }
+    await withAuthTokenRefreshRetry(async () => {
+      if (isExisting) {
+        const updatePayload = { ...payload };
+        delete updatePayload.id;
+        delete updatePayload.ownerId;
+        delete updatePayload.teamId;
+        delete updatePayload.protocol;
+        await updateDoc(doc(db, rootCol, rootId, 'claims', safeId), updatePayload);
+      } else {
+        await setDoc(doc(db, rootCol, rootId, 'claims', safeId), payload);
+      }
+    });
   } catch (error) {
     handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
   }
@@ -1615,7 +1636,7 @@ export async function joinTeamByInviteCode(
         uid: safeUid,
         teamId,
         displayName: clampNonEmptyStr(profile.displayName || user.displayName, 80, 'Colaborador'),
-        email: clampNonEmptyStr(profile.email || user.email, 160, `${safeUid}@local.user`),
+        email: clampNonEmptyStr(user.email || profile.email, 160, `${safeUid}@local.user`),
         photoUrl: clampStr(profile.photoUrl || user.photoURL || '', 500),
         role: 'member',
         inviteCode: code,

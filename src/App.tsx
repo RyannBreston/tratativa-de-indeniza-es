@@ -1073,6 +1073,25 @@ export default function App() {
     [currentMemberAllowedStores, stores]
   );
 
+  const resolveCanonicalStoreName = useCallback(
+    (storeName?: string) => {
+      const raw = (storeName || 'Loja Principal').trim() || 'Loja Principal';
+      const norm = raw.toLowerCase();
+      if (currentMemberAllowedStores) {
+        const allowedMatch = currentMemberAllowedStores.find(
+          (s) => ((s.trim() || 'Loja Principal').toLowerCase()) === norm
+        );
+        if (allowedMatch) return allowedMatch.trim() || 'Loja Principal';
+      }
+      const activeMatch = stores.find(
+        (s) => ((s.trim() || 'Loja Principal').toLowerCase()) === norm
+      );
+      if (activeMatch) return activeMatch.trim() || 'Loja Principal';
+      return raw;
+    },
+    [currentMemberAllowedStores, stores]
+  );
+
   const canEditClaim = useCallback(
     (claim: Claim) => canEditStoreName(claim.storeName),
     [canEditStoreName]
@@ -1108,10 +1127,13 @@ export default function App() {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
       const isAttachmentIssue = raw.includes('/attachments/');
+      const isUnverified = auth?.currentUser && !auth.currentUser.emailVerified;
       showToast(
-        isAttachmentIssue
-          ? `${actionLabel}: os dados foram salvos, mas não houve permissão para sincronizar os anexos na nuvem. Verifique seu login e tente novamente.`
-          : `${actionLabel}: sem permissão para salvar este registro na nuvem. Saia e entre novamente para atualizar sua sessão.`,
+        isUnverified
+          ? `${actionLabel}: confirme seu e-mail antes de salvar alterações na nuvem.`
+          : isAttachmentIssue
+            ? `${actionLabel}: os dados foram salvos, mas não houve permissão para sincronizar os anexos na nuvem. Verifique seu login e tente novamente.`
+            : `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique se sua conta tem acesso a esta loja ou saia e entre novamente.`,
         'warning'
       );
     } else {
@@ -1223,6 +1245,18 @@ export default function App() {
     keepOpenForNext = false
   ) => {
     const actorName = userProfile.displayName || undefined;
+    const normalizedPayload: ClaimFormPayload = {
+      ...payload,
+      storeName: resolveCanonicalStoreName(payload.storeName),
+    };
+    const isPermDeniedClaimErr = (err: unknown) => {
+      const raw = err instanceof Error ? err.message : String(err);
+      return (
+        (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) &&
+        !raw.includes('/attachments/')
+      );
+    };
+
     if (editingId) {
       const target = claims.find((c) => c.id === editingId);
       if (!target) return;
@@ -1231,23 +1265,32 @@ export default function App() {
       nextTimeline.unshift({
         at: formatNowTimestampBR(),
         text:
-          prevStatus !== payload.status
-            ? `Status alterado para "${payload.status}".`
+          prevStatus !== normalizedPayload.status
+            ? `Status alterado para "${normalizedPayload.status}".`
             : 'Dados da tratativa atualizados.',
       });
       const updatedClaim: Claim = {
         ...target,
-        ...payload,
+        ...normalizedPayload,
         timeline: nextTimeline,
         updatedByName: actorName,
       };
       setClaims((prev) => prev.map((c) => (c.id === editingId ? updatedClaim : c)));
       if (workspaceTarget) {
         void saveClaimToCloud(workspaceTarget, updatedClaim, true, actorName)
-          .then(handleAttachmentSyncResult)
-          .catch((err) => syncErrorToast('Atualizar tratativa', err));
+          .then((res) => {
+            showToast('Tratativa atualizada e salva!', 'success');
+            handleAttachmentSyncResult(res);
+          })
+          .catch((err) => {
+            if (isPermDeniedClaimErr(err)) {
+              setClaims((prev) => prev.map((c) => (c.id === editingId ? target : c)));
+            }
+            syncErrorToast('Atualizar tratativa', err);
+          });
+      } else {
+        showToast('Tratativa atualizada e salva!', 'success');
       }
-      showToast('Tratativa atualizada e salva!', 'success');
     } else {
       const protocol = `IND-${new Date().getFullYear()}-${String(
         claims.length + 1
@@ -1255,27 +1298,34 @@ export default function App() {
       const newClaim: Claim = {
         id: `clm-${Date.now()}`,
         protocol,
-        ...payload,
+        ...normalizedPayload,
         updatedByName: actorName,
         timeline: [
           {
             at: formatNowTimestampBR(),
-            text: `Tratativa aberta (${payload.originType}) — Loja ${payload.storeName} — Status: ${payload.status}.`,
+            text: `Tratativa aberta (${normalizedPayload.originType}) — Loja ${normalizedPayload.storeName} — Status: ${normalizedPayload.status}.`,
           },
         ],
       };
       setClaims((prev) => [newClaim, ...prev]);
+      const savedToastMsg = keepOpenForNext
+        ? `Tratativa ${protocol} salva! Pronta para lançar a próxima.`
+        : `Tratativa ${protocol} salva com sucesso!`;
       if (workspaceTarget) {
         void saveClaimToCloud(workspaceTarget, newClaim, false, actorName)
-          .then(handleAttachmentSyncResult)
-          .catch((err) => syncErrorToast('Salvar tratativa', err));
+          .then((res) => {
+            showToast(savedToastMsg, 'success');
+            handleAttachmentSyncResult(res);
+          })
+          .catch((err) => {
+            if (isPermDeniedClaimErr(err)) {
+              setClaims((prev) => prev.filter((c) => c.id !== newClaim.id));
+            }
+            syncErrorToast('Salvar tratativa', err);
+          });
+      } else {
+        showToast(savedToastMsg, 'success');
       }
-      showToast(
-        keepOpenForNext
-          ? `Tratativa ${protocol} salva! Pronta para lançar a próxima.`
-          : `Tratativa ${protocol} salva com sucesso!`,
-        'success'
-      );
     }
     if (keepOpenForNext && !editingId) {
       setEditingClaimId(null);

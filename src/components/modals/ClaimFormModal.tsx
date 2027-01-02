@@ -259,6 +259,22 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     }
   }, [isOpen, newlyCreatedBrandId, brands]);
 
+  // Keep brandId and storeName in sync if brands or allowed stores finish loading after modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    if (brands.length > 0 && (!brandId || !brands.some((b) => b.id === brandId))) {
+      setBrandId(brands[0].id);
+    }
+  }, [isOpen, brands, brandId]);
+
+  useEffect(() => {
+    if (!isOpen || editingClaim || selectableStores.length === 0) return;
+    const normCurrent = storeName.trim().toLowerCase();
+    if (!selectableStores.some((s) => s.trim().toLowerCase() === normCurrent)) {
+      setStoreName(selectableStores[0]);
+    }
+  }, [isOpen, editingClaim, selectableStores, storeName]);
+
   const setaSuggestions = useMemo(() => {
     const map = new Map<string, string>();
     claims.forEach((c) => {
@@ -490,8 +506,11 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       return;
     }
 
-    const parsedTotal = parseFloat(totalValue);
-    if (!brandId || !product.trim() || Number.isNaN(parsedTotal) || parsedTotal <= 0 || !date) {
+    const parseMoney = (raw: string) => parseFloat(String(raw || '').replace(',', '.'));
+    const parsedTotal = parseMoney(totalValue);
+    const resolvedBrandId =
+      brandId && brands.some((b) => b.id === brandId) ? brandId : brands[0]?.id || '';
+    if (!resolvedBrandId || !product.trim() || Number.isNaN(parsedTotal) || parsedTotal <= 0 || !date) {
       onNotify(
         'Preencha os campos obrigatórios: Marca, Modelo do Calçado, Valor Total e Data.',
         'warning'
@@ -517,24 +536,30 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       return;
     }
 
+    const normStore = storeName.trim().toLowerCase();
+    const canonicalStore =
+      selectableStores.find((s) => s.trim().toLowerCase() === normStore) ||
+      (editingClaim ? editingClaim.storeName : selectableStores[0] || storeName || 'Loja Principal');
+
     const combinedNotes = switchingToDiscard
       ? `${notes.trim() ? `${notes.trim()}\n` : ''}Motivo do Descarte: ${discardReason.trim()}`.slice(0, 2000)
       : notes.trim();
 
+    const parsedUnit = parseMoney(unitValue);
     const result = onSubmit(
       {
         originType,
-        storeName,
+        storeName: canonicalStore,
         requester: requester.trim(),
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         saleDate,
-        brandId,
+        brandId: resolvedBrandId,
         setaCode: setaCode.trim().toUpperCase(),
         product: product.trim(),
         shoeSize: shoeSize.trim(),
         pairsCount: Math.max(1, pairsCount),
-        unitValue: parseFloat(unitValue) || 0,
+        unitValue: !Number.isNaN(parsedUnit) && parsedUnit > 0 ? parsedUnit : 0,
         value: parsedTotal,
         originNfe: originNfe.trim(),
         date,
