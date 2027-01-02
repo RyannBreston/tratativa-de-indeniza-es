@@ -10,7 +10,7 @@
 <!-- Animated Typing Subtitle -->
 <a href="https://github.com/RyannBreston">
   <img
-    src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=3200&pause=1100&color=0EA5E9&center=true&vCenter=true&width=720&lines=Visual+Liquid+Glass+r%C3%A1pido%2C+limpo+e+responsivo;Cadastro+em+2+etapas+com+m%C3%BAltiplas+lojas+e+convite;Permiss%C3%B5es+de+edi%C3%A7%C3%A3o+por+loja+e+ADM+propriet%C3%A1rio;Carteira+de+cr%C3%A9ditos%2C+NFD+(XML%2FPDF)+e+comparativo+de+lojas;Relat%C3%B3rios+CSV%2FPDF%2C+documentos+CDC+e+modo+offline+PWA"
+    src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=3200&pause=1100&color=0EA5E9&center=true&vCenter=true&width=720&lines=Visual+Liquid+Glass+r%C3%A1pido%2C+leve+e+responsivo;Cadastro+r%C3%A1pido+%22Salvar+e+%2B1%22+e+cobran%C3%A7a+por+marca;Metas%2C+comparativo+mensal%2C+NFD+(XML%2FPDF)+e+PIX;Central+DEV+com+CSV%2C+diagn%C3%B3stico+PWA+e+auditoria;Relat%C3%B3rios+CDC%2C+permiss%C3%B5es+por+loja+e+offline+PWA"
     alt="Recursos principais do sistema"
   />
 </a>
@@ -71,13 +71,15 @@ Da abertura da ocorrência e anexação de **NFD (XML/PDF)** e **evidências fot
 </details>
 
 <details open>
-<summary><strong>2. Visual Liquid Glass, Operação e Atalhos</strong></summary>
+<summary><strong>2. Visual Liquid Glass, Operação Ágil no Celular e Atalhos</strong></summary>
 
-- **Design translúcido refinado:** tema claro e escuro com efeito **Liquid Glass**, contraste calibrado, animações suaves e responsividade completa para celular, tablet e desktop.
-- **Três modos de visualização:** **Grade**, **Tabela** (com ordenação por coluna) e **Kanban (5 colunas)** com arrastar e soltar.
-- **Painel e gráficos recolhíveis:** indicadores financeiros, **Recuperado vs Perda**, desempenho por marca e ranking de defeitos — com preferência salva automaticamente.
+- **Design translúcido otimizado:** tema claro e escuro **Liquid Glass** com fundo leve no celular, esqueletos de carregamento suaves, barra de tema dinâmica (`theme-color`), `og:image` para compartilhamento e respeito a áreas seguras (*notch* e barra inferior).
+- **Três modos de visualização com carregamento progressivo:** **Grade**, **Tabela** (com ordenação por coluna) e **Kanban (5 colunas)** com arrastar e soltar — exibindo de 30 em 30 itens com botão **Carregar mais** / **Mostrar todas** para máxima fluidez.
+- **Cadastro rápido em sequência ("Salvar e +1"):** salva a tratativa mantendo **loja e marca** preenchidas, mostra contador do lote e recolhe automaticamente os campos opcionais (rastreio, pagamento e NFD) no celular.
+- **Cobrança WhatsApp agrupada por marca:** ao selecionar várias tratativas na lista, gera mensagens organizadas por fabricante (ordenadas pelo maior valor), permite editar cada texto, copiar resumo geral e registra o contato no histórico.
+- **Painel, metas e comparativo mensal:** indicadores financeiros, **Metas e Pontualidade**, **Comparativo Mensal**, **Recuperado vs Perda**, desempenho por marca e ranking de defeitos.
 - **Filtros inteligentes e fila de SLA:** busca rápida, filtros recolhíveis (**Origem**, **Loja**, **Marca**, **Destino Físico** e **Pagamento**), alertas rápidos e fila de cobrança via WhatsApp para itens com SLA vencido.
-- **Evidências fotográficas seguras:** confirmação rápida antes de excluir qualquer imagem anexada, tanto nos detalhes quanto no formulário de edição.
+- **Evidências e comprovantes seguros:** anexo de fotos, **NFD (XML/PDF)** e **comprovante de PIX / duplicata**, com confirmação antes de excluir qualquer arquivo.
 - **Ações com Desfazer e atalhos:** rollback automático em caso de falha na nuvem, status **Descarte** com motivo obrigatório e atalhos de teclado:
 
 | Atalho | Ação |
@@ -85,8 +87,12 @@ Da abertura da ocorrência e anexação de **NFD (XML/PDF)** e **evidências fot
 | `/` | Focar na busca principal |
 | `N` | Abrir nova tratativa |
 | `M` | Cadastrar nova marca |
+| `V` | Alternar Grade / Tabela / Kanban |
+| `↑` `↓` `J` `K` | Navegar entre tratativas no painel de detalhes |
 | `T` | Alternar tema Claro / Escuro |
+| `1` `2` `3` `4` | Trocar aba (Painel, Aprovadas, Marcas, Relatório) |
 | `?` | Exibir lista de atalhos |
+| `Esc` | Fechar a janela ativa no topo |
 
 </details>
 
@@ -100,6 +106,16 @@ Da abertura da ocorrência e anexação de **NFD (XML/PDF)** e **evidências fot
 
 </details>
 
+<details open>
+<summary><strong>4. Central do Proprietário / DEV</strong></summary>
+
+- **Gestão completa de equipes:** criação, renomeação, exclusão segura, filtros rápidos (*Todas*, *Com exclusões*, *Convite pausado / dessinc.*, *Sem tratativas*), painel de **Status por equipe** (ticket médio e distribuição), modo consulta com saída rápida no topo e transferência de propriedade.
+- **Lojas, convites e permissões:** adição, renomeação com migração automática de tratativas, remoção de lojas, alternância/renovação de convites, botão **Copiar mensagem de convite**, código de saída e edição granular de lojas por membro.
+- **Diretório de usuários e exclusões:** filtros (*Todos*, *Sem equipe*, *Vínculo órfão*), inspeção/backup de espaço pessoal, vínculo/desvínculo, limpeza de vínculos órfãos e fila global de aprovação/recusa de exclusões.
+- **Exportações e diagnóstico em tempo real:** **Backup Global JSON**, **CSV de Equipes**, **CSV de Usuários**, **Preferências Locais (JSON)**, **Relatório DEV copiável**, cópia rápida do domínio para o Firebase Authorized Domains, status de **Conexão / PWA / Service Worker** com verificação de atualização e inspetor de chaves `localStorage` e quota do navegador.
+
+</details>
+
 ---
 
 ## Tecnologias
@@ -107,10 +123,10 @@ Da abertura da ocorrência e anexação de **NFD (XML/PDF)** e **evidências fot
 | Camada | Tecnologia |
 | :--- | :--- |
 | **Interface** | React 19, TypeScript 7, Tailwind CSS v4, Lucide React |
-| **Build & PWA** | Vite 8, `vite-plugin-pwa`, IndexedDB (cache offline) |
+| **Build & PWA** | Vite 8 (`manualChunks` otimizado), `vite-plugin-pwa`, IndexedDB (cache offline) |
 | **Backend Serverless** | Firebase Authentication & Cloud Firestore (tempo real) |
-| **Segurança** | `firestore.rules` auditadas com `@firebase/eslint-plugin-security-rules` |
-| **Hospedagem** | Vercel (`vercel.json`) e suporte alternativo ao Netlify (`netlify.toml`) |
+| **Segurança** | `firestore.rules` auditadas com `@firebase/eslint-plugin-security-rules`, CSV sanitizado |
+| **Hospedagem** | Vercel (`vercel.json` com `HSTS` e `Permissions-Policy`) e Netlify (`netlify.toml`) |
 
 ---
 
@@ -166,7 +182,10 @@ git push -u origin main
 
 ## Deploy na Vercel (Recomendado)
 
-O repositório já possui **`vercel.json`** configurado para Vite + SPA + PWA (rotas reescritas para `/index.html`, cabeçalhos de segurança, cache imutável em `/assets/*` e atualização imediata do `sw.js` e `manifest.webmanifest`).
+O repositório já possui **`vercel.json`** e build otimizado para Vite + SPA + PWA:
+- **Rewrites precisos:** arquivos estáticos (`/assets/`, `sw.js`, `workbox-*.js`, `manifest.webmanifest`, `icon.svg`, `og-image.jpg`, `apple-touch-icon.png` e ícones PWA) são servidos diretamente sem cair no fallback SPA.
+- **Cache e segurança:** cabeçalhos `Strict-Transport-Security`, `Permissions-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, cache imutável em `/assets/*`, cache de 7 dias em `/og-image.jpg` e `must-revalidate` em `/index.html`, `/sw.js` e `/manifest.webmanifest`.
+- **Bundle enxuto e dividido:** dependências não utilizadas foram removidas (`package-lock.json` sincronizado para `npm ci`) e o Vite separa `vendor-firebase`, `vendor-react` e `vendor-icons` para carregamento mais rápido.
 
 ### Opção A — Automático pelo GitHub
 1. Acesse [vercel.com/new](https://vercel.com/new) e conecte sua conta do **GitHub**.

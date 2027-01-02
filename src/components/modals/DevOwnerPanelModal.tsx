@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   Building2,
   Check,
+  ClipboardCopy,
   Copy,
   Crown,
   Database,
   Download,
   Eye,
+  FileSpreadsheet,
   FolderSearch,
+  Globe,
+  HardDrive,
   KeyRound,
   Link2,
   Loader2,
+  LogOut,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -20,11 +26,14 @@ import {
   RotateCcw,
   Search,
   Shield,
+  Smartphone,
   Store,
   Trash2,
   Unlink,
   UserCog,
   Users,
+  Wifi,
+  WifiOff,
   Wrench,
   X,
 } from 'lucide-react';
@@ -93,6 +102,79 @@ function downloadJsonFile(filename: string, payload: unknown) {
   URL.revokeObjectURL(url);
 }
 
+function sanitizeCsvCell(value: string | number | boolean | null | undefined): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function downloadCsvFile(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean | null | undefined>>
+) {
+  const lines = [
+    headers.map(sanitizeCsvCell).join(';'),
+    ...rows.map((row) => row.map(sanitizeCsvCell).join(';')),
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function inspectLocalStorageKeys() {
+  const keys: Array<{ key: string; bytes: number }> = [];
+  const prefs: Record<string, string> = {};
+  let totalBytes = 0;
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && (k.startsWith('tratativa_') || k.startsWith('ti_'))) {
+        const val = window.localStorage.getItem(k) || '';
+        const bytes = new Blob([k + val]).size;
+        keys.push({ key: k, bytes });
+        prefs[k] = val;
+        totalBytes += bytes;
+      }
+    }
+    keys.sort((a, b) => b.bytes - a.bytes);
+  } catch {
+    // ignore storage access errors
+  }
+  return { keys, totalBytes, prefs };
+}
+
+type SwStatus = 'active' | 'waiting' | 'installing' | 'none' | 'unsupported';
+
+interface DevEnvInfo {
+  origin: string;
+  online: boolean;
+  standalone: boolean;
+  swStatus: SwStatus;
+  viewport: string;
+  dpr: number;
+  theme: 'dark' | 'light';
+  storageUsageBytes: number | null;
+  storageQuotaBytes: number | null;
+  localKeys: Array<{ key: string; bytes: number }>;
+  localTotalBytes: number;
+}
+
 export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
   isOpen,
   currentUser,
@@ -115,6 +197,7 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
   const [search, setSearch] = useState('');
 
   // Team UI state
+  const [teamFilter, setTeamFilter] = useState<'all' | 'deletes' | 'invite_issue' | 'empty'>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [expandedMap, setExpandedMap] = useState<Record<string, TeamExpandSection>>({});
   const [renamingTeamId, setRenamingTeamId] = useState<string | null>(null);
@@ -151,6 +234,21 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
   const [confirmResetCache, setConfirmResetCache] = useState(false);
   const [personalSummaries, setPersonalSummaries] = useState<Record<string, DevPersonalWorkspaceSummary>>({});
   const [confirmTransferKey, setConfirmTransferKey] = useState<string | null>(null);
+  const [showLocalKeys, setShowLocalKeys] = useState(false);
+  const [swChecking, setSwChecking] = useState(false);
+  const [envInfo, setEnvInfo] = useState<DevEnvInfo>({
+    origin: typeof window !== 'undefined' ? window.location.origin : '',
+    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    standalone: false,
+    swStatus: 'unsupported',
+    viewport: '',
+    dpr: 1,
+    theme: 'light',
+    storageUsageBytes: null,
+    storageQuotaBytes: null,
+    localKeys: [],
+    localTotalBytes: 0,
+  });
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -178,10 +276,63 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
     }
   }, []);
 
+  const refreshEnvInfo = useCallback(async () => {
+    const local = inspectLocalStorageKeys();
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const isDark = document.documentElement.classList.contains('dark');
+    let swStatus: SwStatus = 'unsupported';
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) swStatus = 'none';
+        else if (reg.waiting) swStatus = 'waiting';
+        else if (reg.installing) swStatus = 'installing';
+        else if (reg.active) swStatus = 'active';
+        else swStatus = 'none';
+      } catch {
+        swStatus = 'none';
+      }
+    }
+    let storageUsageBytes: number | null = null;
+    let storageQuotaBytes: number | null = null;
+    if (navigator.storage?.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        storageUsageBytes = typeof est.usage === 'number' ? est.usage : null;
+        storageQuotaBytes = typeof est.quota === 'number' ? est.quota : null;
+      } catch {
+        // ignore estimate errors
+      }
+    }
+    setEnvInfo({
+      origin: window.location.origin,
+      online: navigator.onLine,
+      standalone,
+      swStatus,
+      viewport: `${window.innerWidth}×${window.innerHeight}`,
+      dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
+      theme: isDark ? 'dark' : 'light',
+      storageUsageBytes,
+      storageQuotaBytes,
+      localKeys: local.keys,
+      localTotalBytes: local.totalBytes,
+    });
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     void fetchOverview();
-  }, [isOpen, fetchOverview]);
+    void refreshEnvInfo();
+    const onNetChange = () => void refreshEnvInfo();
+    window.addEventListener('online', onNetChange);
+    window.addEventListener('offline', onNetChange);
+    return () => {
+      window.removeEventListener('online', onNetChange);
+      window.removeEventListener('offline', onNetChange);
+    };
+  }, [isOpen, fetchOverview, refreshEnvInfo]);
 
   const userByUid = useMemo(() => {
     const map = new Map<string, DevUserSummary>();
@@ -233,9 +384,21 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
 
   const q = search.trim().toLowerCase();
 
+  const teamFilterCounts = useMemo(() => {
+    return {
+      all: teams.length,
+      deletes: teams.filter((t) => t.pendingDeleteCount > 0).length,
+      invite_issue: teams.filter((t) => t.inviteActive !== true).length,
+      empty: teams.filter((t) => t.claimCount === 0).length,
+    };
+  }, [teams]);
+
   const filteredTeams = useMemo(() => {
-    if (!q) return teams;
     return teams.filter((t) => {
+      if (teamFilter === 'deletes' && t.pendingDeleteCount === 0) return false;
+      if (teamFilter === 'invite_issue' && t.inviteActive === true) return false;
+      if (teamFilter === 'empty' && t.claimCount > 0) return false;
+      if (!q) return true;
       const owner = userByUid.get(t.ownerId);
       return (
         t.name.toLowerCase().includes(q) ||
@@ -251,7 +414,7 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
         (owner?.email || '').toLowerCase().includes(q)
       );
     });
-  }, [teams, q, userByUid]);
+  }, [teams, q, userByUid, teamFilter]);
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -768,6 +931,161 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
     }
   };
 
+  const handleExportTeamsCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsvFile(
+      `equipes-dev-${stamp}.csv`,
+      [
+        'Equipe',
+        'ID',
+        'Responsável',
+        'E-mail Responsável',
+        'Lojas',
+        'Membros',
+        'Marcas',
+        'Tratativas',
+        'Volume (R$)',
+        'Exclusões Pendentes',
+        'Status Convite',
+        'Código Convite',
+        'Atualizado em',
+      ],
+      teams.map((t) => {
+        const owner = userByUid.get(t.ownerId);
+        const inviteLabel =
+          t.inviteActive === true
+            ? 'Ativo'
+            : t.inviteActive === false
+              ? 'Pausado'
+              : 'Dessincronizado';
+        return [
+          t.name,
+          t.id,
+          owner?.displayName || '',
+          owner?.email || '',
+          t.stores.join(' | '),
+          t.memberCount,
+          t.brandCount,
+          t.claimCount,
+          t.totalValue.toFixed(2).replace('.', ','),
+          t.pendingDeleteCount,
+          inviteLabel,
+          t.inviteCode,
+          t.updatedAtLabel,
+        ];
+      })
+    );
+    onNotify(`CSV com ${teams.length} equipe(s) baixado!`, 'success');
+  };
+
+  const handleExportUsersCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsvFile(
+      `usuarios-dev-${stamp}.csv`,
+      [
+        'Nome',
+        'E-mail',
+        'UID',
+        'Cargo',
+        'Loja Padrão',
+        'Equipe',
+        'ID Equipe',
+        'Vínculo Órfão',
+        'Atualizado em',
+      ],
+      users.map((u) => {
+        const isOrphan = Boolean(u.activeTeamId && !validTeamIds.has(u.activeTeamId));
+        return [
+          u.displayName,
+          u.email,
+          u.uid,
+          u.roleTitle,
+          u.storeName,
+          u.activeTeamId ? teamNameById.get(u.activeTeamId) || '' : '',
+          u.activeTeamId || '',
+          isOrphan ? 'Sim' : 'Não',
+          u.updatedAtLabel,
+        ];
+      })
+    );
+    onNotify(`CSV com ${users.length} usuário(s) baixado!`, 'success');
+  };
+
+  const handleExportLocalPrefs = () => {
+    const { prefs, keys } = inspectLocalStorageKeys();
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadJsonFile(`preferencias-locais-${stamp}.json`, {
+      exportedAt: new Date().toISOString(),
+      origin: window.location.origin,
+      keyCount: keys.length,
+      preferences: prefs,
+    });
+    onNotify(`Preferências locais (${keys.length} chave(s)) exportadas!`, 'success');
+  };
+
+  const handleCopyDiagnosticReport = async () => {
+    const statusLines = Object.entries(diagnostics.statusTotals)
+      .map(([st, count]) => `  - ${st}: ${count}`)
+      .join('\n');
+    const swMap: Record<SwStatus, string> = {
+      active: 'Ativo',
+      waiting: 'Atualização aguardando',
+      installing: 'Instalando',
+      none: 'Sem registro',
+      unsupported: 'Não suportado',
+    };
+    const report = [
+      `RELATÓRIO DE DIAGNÓSTICO DEV — Tratativa de Indenizações`,
+      `Gerado em: ${new Date().toLocaleString('pt-BR')}`,
+      `Origem: ${envInfo.origin}`,
+      `Modo: ${envInfo.standalone ? 'PWA Instalado' : 'Navegador'} | Conexão: ${envInfo.online ? 'Online' : 'Offline'} | SW: ${swMap[envInfo.swStatus]}`,
+      `Tela: ${envInfo.viewport} (DPR ${envInfo.dpr}) | Tema: ${envInfo.theme}`,
+      `LocalStorage app: ${envInfo.localKeys.length} chaves (${formatBytes(envInfo.localTotalBytes)})`,
+      envInfo.storageUsageBytes !== null && envInfo.storageQuotaBytes !== null
+        ? `Quota navegador: ${formatBytes(envInfo.storageUsageBytes)} / ${formatBytes(envInfo.storageQuotaBytes)}`
+        : `Quota navegador: indisponível`,
+      ``,
+      `TOTAIS GLOBAIS`,
+      `- Equipes: ${totals.teamsCount} (${totals.totalStores} lojas)`,
+      `- Contas: ${totals.usersCount} (${diagnostics.usersWithoutTeam.length} sem equipe, ${diagnostics.orphanedUsers.length} órfãs)`,
+      `- Marcas: ${totals.totalBrands}`,
+      `- Tratativas: ${totals.totalClaims} (${formatCurrency(totals.totalVolume)})`,
+      `- Exclusões pendentes: ${totals.pendingDeletes}`,
+      `- Convites pausados/dessinc.: ${diagnostics.teamsWithoutInvite.length}`,
+      ``,
+      `DISTRIBUIÇÃO POR STATUS`,
+      statusLines || '  - Nenhuma tratativa cadastrada.',
+    ].join('\n');
+    await copyTextToClipboard(report);
+    onNotify('Relatório de diagnóstico DEV copiado!', 'success');
+  };
+
+  const handleCheckSwUpdate = async () => {
+    if (!('serviceWorker' in navigator)) {
+      onNotify('Service Worker não suportado neste navegador.', 'warning');
+      return;
+    }
+    setSwChecking(true);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        onNotify('Nenhum Service Worker registrado neste ambiente.', 'info');
+      } else {
+        await reg.update();
+        if (reg.waiting) {
+          onNotify('Nova versão do app disponível! Recarregue a página para aplicar.', 'success');
+        } else {
+          onNotify('Verificação concluída — o aplicativo já está na versão mais recente.', 'success');
+        }
+      }
+      await refreshEnvInfo();
+    } catch {
+      onNotify('Não foi possível verificar atualizações do Service Worker.', 'error');
+    } finally {
+      setSwChecking(false);
+    }
+  };
+
   return (
     <div
       onClick={(e) => {
@@ -799,10 +1117,27 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {inspectedTeamId && (
+              <button
+                type="button"
+                onClick={() => {
+                  onExitInspect();
+                  onClose();
+                }}
+                title="Sair do modo consulta de equipe"
+                className="apple-btn-secondary px-2.5 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sair da consulta</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={loading || globalBusy}
-              onClick={() => void fetchOverview()}
+              onClick={() => {
+                void fetchOverview();
+                void refreshEnvInfo();
+              }}
               title="Atualizar tudo"
               aria-label="Atualizar tudo"
               className="apple-btn-secondary p-2 text-slate-600 dark:text-slate-300 disabled:opacity-50"
@@ -1048,6 +1383,54 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                 </form>
               )}
 
+              {/* Team Filter Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTeamFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    teamFilter === 'all'
+                      ? 'bg-sky-500/15 border-sky-400/45 text-sky-700 dark:text-sky-300'
+                      : 'bg-white/45 dark:bg-white/5 border-slate-300/35 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Todas ({teamFilterCounts.all})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamFilter('deletes')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    teamFilter === 'deletes'
+                      ? 'bg-rose-500/15 border-rose-400/45 text-rose-700 dark:text-rose-300'
+                      : 'bg-white/45 dark:bg-white/5 border-slate-300/35 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Com exclusões ({teamFilterCounts.deletes})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamFilter('invite_issue')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    teamFilter === 'invite_issue'
+                      ? 'bg-amber-500/15 border-amber-400/45 text-amber-700 dark:text-amber-300'
+                      : 'bg-white/45 dark:bg-white/5 border-slate-300/35 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Convite pausado / dessinc. ({teamFilterCounts.invite_issue})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamFilter('empty')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    teamFilter === 'empty'
+                      ? 'bg-slate-500/15 border-slate-400/45 text-slate-800 dark:text-slate-200'
+                      : 'bg-white/45 dark:bg-white/5 border-slate-300/35 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Sem tratativas ({teamFilterCounts.empty})
+                </button>
+              </div>
+
               {filteredTeams.length === 0 ? (
                 <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                   Nenhuma equipe encontrada para este filtro.
@@ -1218,6 +1601,17 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                           >
                             <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                             <span>Segurança</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleSection(team.id, 'stats')}
+                            className={`apple-btn-secondary px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 ${
+                              section === 'stats' ? 'ring-1 ring-sky-500/60' : ''
+                            }`}
+                          >
+                            <BarChart3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>Status</span>
                           </button>
 
                           <button
@@ -1588,6 +1982,20 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                                   <RefreshCw className="w-3 h-3" />
                                   <span>Gerar novo código</span>
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void markCopied(
+                                      `inv-msg-${team.id}`,
+                                      `Convite para a equipe "${team.name}" no Tratativa de Indenizações.\nCódigo: ${team.inviteCode}\nAcesse: ${window.location.origin}`,
+                                      'Mensagem de convite'
+                                    )
+                                  }
+                                  className="apple-btn-secondary px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <ClipboardCopy className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                                  <span>Copiar mensagem</span>
+                                </button>
                               </div>
                             </div>
 
@@ -1673,6 +2081,78 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                                 <Trash2 className="w-3.5 h-3.5" />
                                 <span>Excluir equipe</span>
                               </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* STATS SECTION */}
+                      {section === 'stats' && (
+                        <div className="pt-3 border-t border-slate-300/35 dark:border-white/10 space-y-2.5 text-xs">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                Ticket médio
+                              </span>
+                              <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                {formatCurrency(
+                                  team.claimCount > 0 ? team.totalValue / team.claimCount : 0
+                                )}
+                              </span>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                Tratativas / marca
+                              </span>
+                              <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                                {team.brandCount > 0
+                                  ? (team.claimCount / team.brandCount).toFixed(1)
+                                  : '0.0'}
+                              </span>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                Lojas / membros
+                              </span>
+                              <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                                {team.stores.length} · {team.memberCount}
+                              </span>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                Exclusões pend.
+                              </span>
+                              <span
+                                className={`text-sm font-extrabold tabular-nums ${
+                                  team.pendingDeleteCount > 0
+                                    ? 'text-rose-700 dark:text-rose-300'
+                                    : 'text-slate-900 dark:text-white'
+                                }`}
+                              >
+                                {team.pendingDeleteCount}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                            {Object.entries(team.statusCounts).length === 0 ? (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 col-span-full italic">
+                                Nenhuma tratativa registrada nesta equipe.
+                              </span>
+                            ) : (
+                              Object.entries(team.statusCounts).map(([st, count]) => (
+                                <div
+                                  key={st}
+                                  className="px-2.5 py-2 rounded-xl bg-white/45 dark:bg-slate-900/35 border border-slate-300/25 dark:border-white/10 flex items-center justify-between gap-2"
+                                >
+                                  <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                                    {st}
+                                  </span>
+                                  <span className="text-xs font-extrabold text-slate-900 dark:text-white tabular-nums shrink-0">
+                                    {count}
+                                  </span>
+                                </div>
+                              ))
                             )}
                           </div>
                         </div>
@@ -2212,10 +2692,230 @@ export const DevOwnerPanelModal: React.FC<DevOwnerPanelModalProps> = ({
                       <span>Limpar Cache Local e Recarregar</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={globalBusy}
+                    onClick={handleExportTeamsCsv}
+                    className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Exportar CSV de Equipes</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={globalBusy}
+                    onClick={handleExportUsersCsv}
+                    className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>Exportar CSV de Usuários</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportLocalPrefs}
+                    className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>Preferências Locais (JSON)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDiagnosticReport()}
+                    className="apple-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <ClipboardCopy className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                    <span>Copiar Relatório DEV</span>
+                  </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Nota: a exclusão definitiva de login (e-mail/senha) no Firebase Authentication e o reset de senha administrativo exigem o Console do Firebase.
                 </p>
+              </div>
+
+              {/* Environment, PWA & Local Storage Diagnostics */}
+              <div className="p-4 rounded-2xl bg-white/55 dark:bg-white/5 border border-white/75 dark:border-white/12 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <HardDrive className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <span>Ambiente, PWA &amp; Armazenamento Local</span>
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={swChecking}
+                      onClick={() => void handleCheckSwUpdate()}
+                      className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${swChecking ? 'animate-spin' : ''}`} />
+                      <span>Verificar atualização PWA</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void refreshEnvInfo()}
+                      className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold"
+                    >
+                      Atualizar leitura
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Globe className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                      Domínio atual:
+                    </span>
+                    <code className="text-[11px] font-mono text-slate-800 dark:text-slate-100 truncate">
+                      {envInfo.origin || '—'}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void markCopied('env-origin', envInfo.origin, 'Domínio atual')
+                    }
+                    className="apple-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    {copiedKey === 'env-origin' ? (
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>Copiar p/ Firebase</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                  <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      {envInfo.online ? (
+                        <Wifi className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <WifiOff className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                      )}
+                      Conexão
+                    </span>
+                    <span
+                      className={`text-sm font-extrabold ${
+                        envInfo.online
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {envInfo.online ? 'Online' : 'Offline'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Smartphone className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                      Execução
+                    </span>
+                    <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {envInfo.standalone ? 'PWA Instalado' : 'Navegador'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                      Service Worker
+                    </span>
+                    <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {envInfo.swStatus === 'active'
+                        ? 'Ativo'
+                        : envInfo.swStatus === 'waiting'
+                          ? 'Atualização pronta'
+                          : envInfo.swStatus === 'installing'
+                            ? 'Instalando'
+                            : envInfo.swStatus === 'none'
+                              ? 'Sem registro'
+                              : 'Indisponível'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                      Tela · Tema
+                    </span>
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white tabular-nums block mt-0.5">
+                      {envInfo.viewport || '—'} · {envInfo.dpr}x · {envInfo.theme === 'dark' ? 'Escuro' : 'Claro'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white/50 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10 col-span-2 sm:col-span-1">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                      LocalStorage ({envInfo.localKeys.length})
+                    </span>
+                    <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatBytes(envInfo.localTotalBytes)}
+                    </span>
+                  </div>
+                </div>
+
+                {envInfo.storageUsageBytes !== null && envInfo.storageQuotaBytes !== null && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    Uso estimado do navegador (IndexedDB + Cache PWA):{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {formatBytes(envInfo.storageUsageBytes)}
+                    </strong>{' '}
+                    de {formatBytes(envInfo.storageQuotaBytes)}.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowLocalKeys((v) => !v)}
+                    className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline"
+                  >
+                    {showLocalKeys
+                      ? 'Ocultar chaves locais'
+                      : `Inspecionar chaves locais (${envInfo.localKeys.length})`}
+                  </button>
+                  {envInfo.localKeys.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void markCopied(
+                          'local-keys',
+                          envInfo.localKeys.map((item) => `${item.key}: ${formatBytes(item.bytes)}`).join('\n'),
+                          'Lista de chaves locais'
+                        )
+                      }
+                      className="text-[11px] text-slate-500 dark:text-slate-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copiar lista</span>
+                    </button>
+                  )}
+                </div>
+
+                {showLocalKeys && (
+                  <div className="max-h-40 overflow-y-auto rounded-xl bg-white/45 dark:bg-slate-900/40 border border-slate-300/30 dark:border-white/10 divide-y divide-slate-300/25 dark:divide-white/5">
+                    {envInfo.localKeys.length === 0 ? (
+                      <p className="p-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Nenhuma chave `tratativa_*` ou `ti_*` salva neste navegador.
+                      </p>
+                    ) : (
+                      envInfo.localKeys.map((item) => (
+                        <div
+                          key={item.key}
+                          className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <code className="font-mono text-slate-700 dark:text-slate-200 truncate">
+                            {item.key}
+                          </code>
+                          <span className="text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                            {formatBytes(item.bytes)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Active Security Safeguards Checklist */}
