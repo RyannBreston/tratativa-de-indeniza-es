@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Tratativa de Indenizações — Gestão &amp; Relatórios de Calçados</title>
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#eef2f9" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -15,7 +15,25 @@
     <meta property="og:title" content="Tratativa de Indenizações — Gestão &amp; Relatórios de Calçados" />
     <meta property="og:description" content="Gestão de avarias de calçados, códigos SETA, NFD, créditos por fabricante, romaneio de coleta e relatórios executivos." />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="675" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/og-image.jpg" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('tratativa_theme_pref_v1');
+          var theme = saved === 'dark' || saved === 'light' ? saved : 'light';
+          var root = document.documentElement;
+          root.classList.toggle('dark', theme === 'dark');
+          root.classList.toggle('light', theme !== 'dark');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b1220' : '#eef2f9');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />

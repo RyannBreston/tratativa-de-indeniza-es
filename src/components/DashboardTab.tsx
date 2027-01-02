@@ -71,6 +71,7 @@ interface DashboardTabProps {
   onPrintBoxLabel: (claimId: string) => void;
   onKanbanStatusDrop: (claimId: string, targetStatus: ClaimStatus) => void;
   onBulkStatusChange: (claimIds: string[], targetStatus: ClaimStatus) => void;
+  onOpenSelectedBatchCharge?: (claimIds: string[]) => void;
   focusDeleteRequestsNonce?: number;
   onNotify?: (msg: string, type: 'success' | 'warning' | 'info' | 'error') => void;
 }
@@ -99,6 +100,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onPrintBoxLabel,
   onKanbanStatusDrop,
   onBulkStatusChange,
+  onOpenSelectedBatchCharge,
   focusDeleteRequestsNonce = 0,
   onNotify,
 }) => {
@@ -114,6 +116,24 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [selectedClaimIds, setSelectedClaimIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<ClaimStatus>('Paga / Creditada');
   const [showOverdueQueue, setShowOverdueQueue] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(30);
+  useEffect(() => {
+    setVisibleLimit(30);
+  }, [
+    searchQuery,
+    storeFilter,
+    brandFilter,
+    statusFilter,
+    paymentFilter,
+    originFilter,
+    physicalStatusFilter,
+    filterSlaOverdueOnly,
+    filterNoNfdOnly,
+    filterNoPaymentOnly,
+    filterLotAlertOnly,
+    filterDeleteRequestedOnly,
+    viewMode,
+  ]);
   const [showAnalytics, setShowAnalytics] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('ti_dashboard_analytics_open');
@@ -642,6 +662,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     {
       key: 'all',
       label: 'Total em tratativas',
+      hint: 'Limpar filtros rápidos e ver todas as tratativas',
       value: formatCurrency(kpiStats.totalValue),
       sub: `${kpiStats.totalClaims} proc. · ${kpiStats.totalPairs} par(es) · ticket ${formatCurrency(kpiStats.avgTicket)}`,
       iconTone: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
@@ -658,6 +679,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     {
       key: 'approved',
       label: 'Aprovadas / recuperado',
+      hint:
+        statusFilter === 'Aprovada' || statusFilter === 'Paga / Creditada'
+          ? 'Limpar filtro de aprovadas'
+          : 'Filtrar tratativas aprovadas',
       value: formatCurrency(kpiStats.approvedValue),
       sub: `${kpiStats.approvedCount} aprovada(s) · ${kpiStats.approvalRate}% do total`,
       iconTone: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
@@ -665,16 +690,22 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       onClick: () => {
         setFilterSlaOverdueOnly(false);
         setFilterNoNfdOnly(false);
-        onStatusFilterChange(statusFilter === 'Aprovada' ? 'ALL' : 'Aprovada');
+        onStatusFilterChange(
+          statusFilter === 'Aprovada' || statusFilter === 'Paga / Creditada' ? 'ALL' : 'Aprovada'
+        );
       },
       icon: <CheckCircle2 className="w-4 h-4" />,
     },
     {
       key: 'pending',
       label: 'Em análise / pendentes',
+      hint:
+        kpiStats.overdueCount > 0
+          ? 'Filtrar tratativas com SLA vencido'
+          : 'Filtrar tratativas em análise',
       value: formatCurrency(kpiStats.pendingValue),
       sub: `${kpiStats.pendingCount} aberta(s) · ${kpiStats.overdueCount} vencida(s) · ${kpiStats.avgOpenDays}d méd.`,
-      iconTone: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+      iconTone: 'bg-amber-500/12 text-amber-800 dark:text-amber-300',
       active: statusFilter === 'Em Análise' || filterSlaOverdueOnly,
       onClick: () => {
         setFilterNoNfdOnly(false);
@@ -691,6 +722,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     {
       key: 'docs',
       label: 'Documentação anexada',
+      hint:
+        alertCounters.noNfdCount > 0 || filterNoNfdOnly
+          ? 'Filtrar tratativas aprovadas sem NFD anexada'
+          : 'Resumo de documentos anexados',
       value: `${kpiStats.totalNfds} NFD(s)`,
       sub: `${kpiStats.totalPhotos} foto(s) · ${alertCounters.noNfdCount} aprov. sem NFD`,
       iconTone: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
@@ -719,10 +754,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             key={k.key}
             type="button"
             onClick={k.onClick}
-            className={`liquid-glass p-3.5 sm:p-5 flex items-start justify-between gap-2 sm:gap-3 text-left transition-colors ${
+            title={k.hint}
+            aria-pressed={k.active}
+            className={`liquid-glass p-3.5 sm:p-5 flex items-start justify-between gap-2 sm:gap-3 text-left transition-all ${
               k.active
-                ? 'ring-2 ring-sky-500/45 border-sky-400/70'
-                : 'hover:border-sky-400/45 active:scale-[0.99]'
+                ? 'ring-2 ring-sky-500/50 border-sky-400/70'
+                : 'hover:ring-1 hover:ring-sky-400/40 active:scale-[0.99]'
             }`}
           >
             <div className="space-y-1 min-w-0">
@@ -1418,8 +1455,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* Quick Charge Queue for SLA Overdue Claims */}
       {overdueQueue.length > 0 && (
-        <div className="liquid-glass p-4 space-y-3 border-rose-400/35 dark:border-rose-400/25 view-animate">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="liquid-glass p-4 space-y-3 ring-1 ring-rose-400/35 dark:ring-rose-400/25 view-animate">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Clock className="w-4 h-4" />
@@ -1428,16 +1465,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
                   {overdueQueue.length} tratativa(s) com SLA vencido
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                   Cobrança rápida da mais atrasada ou resumo pronto para WhatsApp.
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto">
               <button
                 type="button"
                 onClick={() => onSendWhatsApp(overdueQueue[0].claim.id)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition"
+                className="flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>Cobrar agora</span>
@@ -1462,7 +1499,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     }
                   });
                 }}
-                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1"
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap"
                 title="Copiar lista de tratativas vencidas"
               >
                 <Copy className="w-3.5 h-3.5 shrink-0" />
@@ -1471,14 +1508,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <button
                 type="button"
                 onClick={() => setFilterSlaOverdueOnly(true)}
-                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 whitespace-nowrap"
               >
                 Filtrar
               </button>
               <button
                 type="button"
                 onClick={() => setShowOverdueQueue((v) => !v)}
-                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1"
+                className="apple-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <span>{showOverdueQueue ? 'Recolher' : 'Expandir'}</span>
                 {showOverdueQueue ? (
@@ -1586,6 +1623,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 Aplicar status
               </button>
             </div>
+            {onOpenSelectedBatchCharge && (
+              <button
+                type="button"
+                onClick={() => onOpenSelectedBatchCharge(validSelectedIds)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Cobrar por marca</span>
+              </button>
+            )}
             {selectedClaimsSummary.singleId && (
               <button
                 type="button"
@@ -1619,19 +1666,44 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       {/* Claims Grid, Table OR Kanban */}
       {viewMode === 'table' ? (
-        <ClaimTableView
-          claims={filteredClaims}
-          brands={brands}
-          skuMap={skuMap}
-          selectedIdSet={selectedIdSet}
-          activeClaimId={activeClaimId}
-          onToggleSelect={toggleSelectClaim}
-          onSelectAll={selectAllFiltered}
-          onClearSelection={clearSelection}
-          onOpenDetail={onOpenDetailModal}
-          onSendWhatsApp={onSendWhatsApp}
-          onPrintBoxLabel={onPrintBoxLabel}
-        />
+        <div className="space-y-3">
+          <ClaimTableView
+            claims={filteredClaims.slice(0, visibleLimit)}
+            brands={brands}
+            skuMap={skuMap}
+            selectedIdSet={selectedIdSet}
+            activeClaimId={activeClaimId}
+            onToggleSelect={toggleSelectClaim}
+            onSelectAll={selectAllFiltered}
+            onClearSelection={clearSelection}
+            onOpenDetail={onOpenDetailModal}
+            onSendWhatsApp={onSendWhatsApp}
+            onPrintBoxLabel={onPrintBoxLabel}
+          />
+          {filteredClaims.length > visibleLimit && (
+            <div className="liquid-glass px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                Mostrando <strong>{visibleLimit}</strong> de <strong>{filteredClaims.length}</strong> tratativas
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + 30)}
+                  className="apple-btn-primary px-3.5 py-2 text-xs font-semibold"
+                >
+                  Carregar mais {Math.min(30, filteredClaims.length - visibleLimit)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(filteredClaims.length)}
+                  className="apple-btn-secondary px-3 py-2 text-xs font-semibold"
+                >
+                  Mostrar todas
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       ) : viewMode === 'grid' ? (
         filteredClaims.length === 0 ? (
           <div className="liquid-glass p-12 text-center space-y-3">
@@ -1669,23 +1741,48 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
-            {filteredClaims.map((claim, idx) => (
-              <ClaimCard
-                key={claim.id}
-                claim={claim}
-                brand={resolveBrand(claim.brandId)}
-                brands={brands}
-                skuMap={skuMap}
-                index={idx}
-                isSelected={selectedIdSet.has(claim.id)}
-                isActive={activeClaimId === claim.id}
-                onToggleSelect={toggleSelectClaim}
-                onOpenDetail={stableOpenDetail}
-                onSendWhatsApp={stableSendWhatsApp}
-                onPrintBoxLabel={stablePrintBoxLabel}
-              />
-            ))}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-5">
+              {filteredClaims.slice(0, visibleLimit).map((claim, idx) => (
+                <ClaimCard
+                  key={claim.id}
+                  claim={claim}
+                  brand={resolveBrand(claim.brandId)}
+                  brands={brands}
+                  skuMap={skuMap}
+                  index={idx}
+                  isSelected={selectedIdSet.has(claim.id)}
+                  isActive={activeClaimId === claim.id}
+                  onToggleSelect={toggleSelectClaim}
+                  onOpenDetail={stableOpenDetail}
+                  onSendWhatsApp={stableSendWhatsApp}
+                  onPrintBoxLabel={stablePrintBoxLabel}
+                />
+              ))}
+            </div>
+            {filteredClaims.length > visibleLimit && (
+              <div className="liquid-glass px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                  Mostrando <strong>{visibleLimit}</strong> de <strong>{filteredClaims.length}</strong> tratativas
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((n) => n + 30)}
+                    className="apple-btn-primary px-3.5 py-2 text-xs font-semibold"
+                  >
+                    Carregar mais {Math.min(30, filteredClaims.length - visibleLimit)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(filteredClaims.length)}
+                    className="apple-btn-secondary px-3 py-2 text-xs font-semibold"
+                  >
+                    Mostrar todas
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )
       ) : (
@@ -1767,8 +1864,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                               : 'bg-white/80 dark:bg-slate-900/70 border-slate-200/70 dark:border-white/12 hover:border-sky-400/50 hover:shadow-[0_14px_30px_-10px_rgba(14,165,233,0.22),0_6px_16px_-8px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_16px_34px_-10px_rgba(14,165,233,0.28),0_8px_20px_-8px_rgba(0,0,0,0.65)]'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1.5">
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -1777,19 +1874,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                                 }}
                                 aria-pressed={isKanbanSelected}
                                 aria-label={isKanbanSelected ? 'Remover seleção' : 'Selecionar tratativa'}
-                                className={`w-4 h-4 rounded border flex items-center justify-center transition-all duration-200 ${
-                                  isKanbanSelected
-                                    ? 'bg-sky-500 border-sky-500 text-white scale-105'
-                                    : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400'
-                                }`}
+                                className="p-1.5 -m-1.5 flex items-center justify-center"
                               >
-                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                <span
+                                  className={`w-4 h-4 rounded border flex items-center justify-center transition-all duration-200 ${
+                                    isKanbanSelected
+                                      ? 'bg-sky-500 border-sky-500 text-white scale-105'
+                                      : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/20 text-transparent opacity-60 group-hover:opacity-100 group-hover:border-sky-400'
+                                  }`}
+                                >
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
                               </button>
                               <span className="text-[10px] font-bold font-mono text-sky-700 dark:text-sky-300">
                                 {c.protocol}
                               </span>
                             </div>
-                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[115px]">
                               {c.storeName || 'Loja Principal'}
                             </span>
                           </div>
@@ -1810,7 +1911,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                               </span>
                             )}
                             {lotCount >= 3 && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-700 dark:text-orange-300">
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-800 dark:text-orange-300">
                                 Lote ({lotCount})
                               </span>
                             )}

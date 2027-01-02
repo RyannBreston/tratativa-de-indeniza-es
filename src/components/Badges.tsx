@@ -83,14 +83,14 @@ export const PaymentBadge: React.FC<{ paymentMethod?: string }> = ({
       );
     case 'Desconto no próximo pedido':
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-400/25">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-400/25">
           <ShoppingCart className="w-3 h-3 shrink-0" />
           <span>Desconto no próximo pedido</span>
         </span>
       );
     case 'Pago em PIX':
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-500/12 text-teal-700 dark:text-teal-300 border border-teal-400/25">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-500/12 text-teal-800 dark:text-teal-300 border border-teal-400/25">
           <Zap className="w-3 h-3 shrink-0" />
           <span>Pago em PIX</span>
         </span>
@@ -144,7 +144,7 @@ export const SlaBadge: React.FC<{ slaInfo: ClaimSlaInfo }> = ({ slaInfo }) => {
   }
   if (slaInfo.isDueToday) {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/35">
         <Clock className="w-3 h-3 shrink-0" />
         <span>Vence hoje</span>
       </span>

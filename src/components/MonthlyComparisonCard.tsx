@@ -130,46 +130,57 @@ export const MonthlyComparisonCard: React.FC<MonthlyComparisonCardProps> = ({ cl
   ];
 
   return (
-    <div className="p-4 sm:p-5 rounded-2xl bg-white/45 dark:bg-white/5 border border-white/70 dark:border-white/10 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="w-8 h-8 rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+    <div className="liquid-glass p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="flex items-start gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
             <CalendarRange className="w-4 h-4" />
           </span>
           <div>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              Comparativo Mensal
-            </h4>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+              Comparativo mensal
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {current.label} vs. {previous.label}
             </p>
           </div>
         </div>
-        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
           {current.pairs} par(es) este mês
         </span>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {metrics.map((m) => (
-          <div
-            key={m.label}
-            className="p-3 rounded-xl bg-white/60 dark:bg-slate-900/45 border border-slate-300/35 dark:border-white/10 space-y-1"
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                {m.label}
-              </span>
-              {m.delta}
+      <div className="grid grid-cols-2 lg:grid-cols-4 pt-3 border-t border-slate-200/80 dark:border-white/10">
+        {metrics.map((m, idx) => {
+          const cellBorder = [
+            idx === 0
+              ? 'pr-3 sm:pr-4 pb-3 lg:pb-0 lg:pr-4 border-b lg:border-b-0 border-r border-slate-200/80 dark:border-white/10'
+              : '',
+            idx === 1
+              ? 'pl-3 sm:pl-4 pb-3 lg:pb-0 lg:px-4 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-white/10'
+              : '',
+            idx === 2
+              ? 'pr-3 sm:pr-4 pt-3 lg:pt-0 lg:px-4 border-r border-slate-200/80 dark:border-white/10'
+              : '',
+            idx === 3 ? 'pl-3 sm:pl-4 pt-3 lg:pt-0 lg:pl-4' : '',
+          ].join(' ');
+          return (
+            <div key={m.label} className={`space-y-1 min-w-0 ${cellBorder}`}>
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {m.label}
+                </span>
+                {m.delta}
+              </div>
+              <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tabular-nums truncate">
+                {m.cur}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                {m.prev}
+              </p>
             </div>
-            <p className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tabular-nums truncate">
-              {m.cur}
-            </p>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-              {m.prev}
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

@@ -32,6 +32,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         : 'text-slate-500 dark:text-slate-400 active:text-slate-900 dark:active:text-white'
     }`;
 
+  const activeIndicator = (
+    <span
+      aria-hidden="true"
+      className="absolute top-1 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400"
+    />
+  );
+
   return (
     <nav
       aria-label="Navegação Mobile"
@@ -41,11 +48,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => onSwitchTab('dashboard')}
+          aria-current={activeTab === 'dashboard' ? 'page' : undefined}
           className={tabButtonClass(activeTab === 'dashboard')}
         >
-          {activeTab === 'dashboard' && (
-            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
-          )}
+          {activeTab === 'dashboard' && activeIndicator}
           <span className="relative">
             <LayoutDashboard className="w-5 h-5" />
             {overdueCount > 0 && (
@@ -63,11 +69,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => onSwitchTab('approved')}
+          aria-current={activeTab === 'approved' ? 'page' : undefined}
           className={tabButtonClass(activeTab === 'approved')}
         >
-          {activeTab === 'approved' && (
-            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
-          )}
+          {activeTab === 'approved' && activeIndicator}
           <span className="relative">
             <CheckCircle2 className="w-5 h-5" />
             {approvedCount > 0 && (
@@ -91,11 +96,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => onSwitchTab('brands')}
+          aria-current={activeTab === 'brands' ? 'page' : undefined}
           className={tabButtonClass(activeTab === 'brands')}
         >
-          {activeTab === 'brands' && (
-            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
-          )}
+          {activeTab === 'brands' && activeIndicator}
           <span className="relative">
             <Tag className="w-5 h-5" />
             {brandsCount > 0 && (
@@ -110,11 +114,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => onSwitchTab('report')}
+          aria-current={activeTab === 'report' ? 'page' : undefined}
           className={tabButtonClass(activeTab === 'report')}
         >
-          {activeTab === 'report' && (
-            <span aria-hidden="true" className="w-5 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400 mb-0.5" />
-          )}
+          {activeTab === 'report' && activeIndicator}
           <BarChart3 className="w-5 h-5" />
           <span className="truncate">Relatório</span>
         </button>

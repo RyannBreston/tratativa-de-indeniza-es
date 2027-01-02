@@ -513,7 +513,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   ] as const;
 
   return (
-    <div className="min-h-screen relative flex flex-col justify-between p-4 sm:p-6 lg:p-10">
+    <div className="min-h-[100dvh] relative flex flex-col justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 lg:p-10">
       {/* Top Bar (Brand + PWA Install + Theme Toggle) */}
       <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4 animate-fade-slide-up motion-reduce:animate-none">
         <div className="group flex items-center gap-3 cursor-default">

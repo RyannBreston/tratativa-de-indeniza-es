@@ -124,6 +124,11 @@ const UserAccountModal = lazy(() =>
 const BatchChargeModal = lazy(() =>
   import('./components/modals/SecondaryModals').then((m) => ({ default: m.BatchChargeModal }))
 );
+const SelectedBatchChargeModal = lazy(() =>
+  import('./components/modals/SelectedBatchChargeModal').then((m) => ({
+    default: m.SelectedBatchChargeModal,
+  }))
+);
 const CreditUsageModal = lazy(() =>
   import('./components/modals/SecondaryModals').then((m) => ({ default: m.CreditUsageModal }))
 );
@@ -144,8 +149,25 @@ const StoresModal = lazy(() =>
 );
 
 const LazyTabFallback = () => (
-  <div className="liquid-glass p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
-    Carregando seção...
+  <div className="space-y-4 sm:space-y-5 view-animate" aria-busy="true" aria-label="Carregando seção">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="liquid-glass p-4 sm:p-5 space-y-2.5">
+          <div className="h-3 w-20 rounded-md skeleton-shimmer" />
+          <div className="h-6 w-28 rounded-lg skeleton-shimmer" />
+          <div className="h-2.5 w-24 rounded-md skeleton-shimmer" />
+        </div>
+      ))}
+    </div>
+    <div className="liquid-glass p-5 sm:p-6 space-y-3.5">
+      <div className="h-4 w-48 rounded-lg skeleton-shimmer" />
+      <div className="h-3 w-full max-w-md rounded-md skeleton-shimmer" />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-28 rounded-2xl skeleton-shimmer" />
+        ))}
+      </div>
+    </div>
   </div>
 );
 
@@ -243,6 +265,7 @@ export default function App() {
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isStoresModalOpen, setIsStoresModalOpen] = useState(false);
   const [batchChargeBrandId, setBatchChargeBrandId] = useState<string | null>(null);
+  const [selectedBatchChargeIds, setSelectedBatchChargeIds] = useState<string[]>([]);
   const [isPickupManifestOpen, setIsPickupManifestOpen] = useState(false);
   const [isDevProfileModalOpen, setIsDevProfileModalOpen] = useState(false);
   const [isDevOwnerModalOpen, setIsDevOwnerModalOpen] = useState(false);
@@ -296,6 +319,10 @@ export default function App() {
     } else {
       root.classList.remove('dark');
       root.classList.add('light');
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0b1220' : '#eef2f9');
     }
     try {
       window.localStorage.setItem(THEME_PREF_KEY, theme);
@@ -804,6 +831,8 @@ export default function App() {
           setIsResetModalOpen(false);
         } else if (batchChargeBrandId) {
           setBatchChargeBrandId(null);
+        } else if (selectedBatchChargeIds.length > 0) {
+          setSelectedBatchChargeIds([]);
         } else if (isPickupManifestOpen) {
           setIsPickupManifestOpen(false);
         } else if (isDevProfileModalOpen) {
@@ -876,6 +905,7 @@ export default function App() {
     creditUsageModalState.isOpen,
     isResetModalOpen,
     batchChargeBrandId,
+    selectedBatchChargeIds.length,
     isPickupManifestOpen,
     isDevProfileModalOpen,
     isAccountModalOpen,
@@ -2090,6 +2120,63 @@ export default function App() {
     setBatchChargeBrandId(null);
   };
 
+  const logSelectedBatchCharge = (brandClaimIds: string[], channelLabel: string) => {
+    const idSet = new Set(brandClaimIds);
+    const actorName = userProfile.displayName || undefined;
+    const updatedClaims: Claim[] = [];
+    setClaims((prev) =>
+      prev.map((c) => {
+        if (idSet.has(c.id)) {
+          const timeline = Array.isArray(c.timeline) ? [...c.timeline] : [];
+          timeline.unshift({
+            at: formatNowTimestampBR(),
+            text: `Cobrança agrupada (seleção) enviada via ${channelLabel}.`,
+          });
+          const next = { ...c, timeline, updatedByName: actorName };
+          updatedClaims.push(next);
+          return next;
+        }
+        return c;
+      })
+    );
+    if (workspaceTarget && updatedClaims.length > 0) {
+      void Promise.all(
+        updatedClaims.map((uc) =>
+          updateClaimStatusInCloud(workspaceTarget, uc.id, uc.status, uc.timeline, actorName)
+        )
+      ).catch((err) => syncErrorToast('Registrar cobrança agrupada', err));
+    }
+  };
+
+  const handleCopySelectedBrandCharge = (
+    _brandId: string,
+    brandClaimIds: string[],
+    msg: string
+  ) => {
+    void copyTextToClipboard(msg);
+    logSelectedBatchCharge(brandClaimIds, 'E-mail / Portal (copiado)');
+    showToast('Mensagem da marca copiada!', 'success');
+  };
+
+  const handleSendSelectedBrandWhatsApp = (
+    brandId: string,
+    brandClaimIds: string[],
+    msg: string
+  ) => {
+    const brand = getBrandById(brands, brandId);
+    const rawPhone = (brand.whatsapp || '').replace(/\D/g, '');
+    logSelectedBatchCharge(brandClaimIds, `WhatsApp (${brand.whatsapp || 'sem número'})`);
+
+    if (rawPhone.length >= 10) {
+      const fullPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
+      openExternalLinkSafe(`https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`);
+      showToast(`Abrindo WhatsApp de ${brand.name}...`, 'success');
+    } else {
+      void copyTextToClipboard(msg);
+      showToast(`${brand.name} sem WhatsApp cadastrado. Mensagem copiada!`, 'info');
+    }
+  };
+
   const handleGeneratePickupManifest = (params: {
     carrier: string;
     driver: string;
@@ -2830,7 +2917,7 @@ export default function App() {
           <div className="orb orb-2" />
           <div className="orb orb-3" />
         </div>
-        <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="min-h-[100dvh] flex items-center justify-center p-6">
           <div className="liquid-glass-modal max-w-lg w-full p-7 space-y-4 text-center">
             <BrandLogo className="w-12 h-12 mx-auto drop-shadow-md" />
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -2842,7 +2929,7 @@ export default function App() {
             </p>
             <div className="text-left p-3.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/35 dark:border-white/10 text-[11px] font-mono text-slate-700 dark:text-slate-200 space-y-1">
               <p className="font-sans font-bold text-xs mb-1.5">
-                Variáveis necessárias no Netlify (Environment variables):
+                Variáveis necessárias na Vercel / Netlify (Environment variables):
               </p>
               <p>VITE_FIREBASE_API_KEY</p>
               <p>VITE_FIREBASE_AUTH_DOMAIN</p>
@@ -2873,15 +2960,13 @@ export default function App() {
           <div className="orb orb-2" />
           <div className="orb orb-3" />
         </div>
-        <div className="min-h-screen flex items-center justify-center p-6">
-          <div className="liquid-glass px-8 py-7 flex flex-col items-center gap-3 text-center">
+        <div className="min-h-[100dvh] flex items-center justify-center p-6">
+          <div className="liquid-glass px-8 py-7 flex flex-col items-center gap-3 text-center w-full max-w-xs">
             <BrandLogo className="w-12 h-12 drop-shadow-md" />
             <p className="text-sm font-bold text-slate-900 dark:text-white">
               Carregando sessão do usuário...
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Conectando ao ambiente Liquid Glass
-            </p>
+            <div className="w-full h-1.5 rounded-full skeleton-shimmer mt-1" />
           </div>
         </div>
       </>
@@ -3039,6 +3124,7 @@ export default function App() {
             onPrintBoxLabel={handlePrintBoxLabel}
             onKanbanStatusDrop={handleKanbanDrop}
             onBulkStatusChange={handleBulkStatusChange}
+            onOpenSelectedBatchCharge={(ids) => setSelectedBatchChargeIds(ids)}
             focusDeleteRequestsNonce={focusDeleteRequestsNonce}
             onNotify={showToast}
           />
@@ -3248,6 +3334,17 @@ export default function App() {
         onSendWhatsApp={handleSendBatchChargeWhatsApp}
       />
 
+      <SelectedBatchChargeModal
+        isOpen={selectedBatchChargeIds.length > 0}
+        claimIds={selectedBatchChargeIds}
+        claims={claims}
+        brands={brands}
+        onClose={() => setSelectedBatchChargeIds([])}
+        onCopyBrandMessage={handleCopySelectedBrandCharge}
+        onSendBrandWhatsApp={handleSendSelectedBrandWhatsApp}
+        onNotify={showToast}
+      />
+
       <PickupManifestModal
         isOpen={isPickupManifestOpen}
         claims={claims}
@@ -3332,7 +3429,7 @@ export default function App() {
         onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         title="Voltar ao topo"
         aria-label="Voltar ao topo"
-        className={`scroll-top-btn fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30 apple-btn-secondary w-10 h-10 md:w-auto md:h-auto md:px-3.5 md:py-2 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md transition-all duration-200 no-print ${
+        className={`scroll-top-btn fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 z-30 apple-btn-secondary w-10 h-10 md:w-auto md:h-auto md:px-3.5 md:py-2 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md transition-all duration-200 no-print ${
           showScrollTop
             ? 'opacity-100 translate-y-0'
             : 'opacity-0 pointer-events-none translate-y-3'

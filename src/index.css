@@ -169,6 +169,49 @@ html.dark .orb {
   animation: orbDriftA 28s ease-in-out infinite alternate-reverse;
 }
 
+@media (max-width: 767px) {
+  .orb {
+    filter: none;
+    animation: none;
+    will-change: auto;
+    opacity: 0.34;
+  }
+  html.dark .orb {
+    opacity: 0.22;
+  }
+}
+
+/* Smooth Skeleton Loading Utility */
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.14) 25%,
+    rgba(255, 255, 255, 0.35) 50%,
+    rgba(148, 163, 184, 0.14) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.6s ease-in-out infinite;
+}
+
+html.dark .skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 25%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.05) 75%
+  );
+  background-size: 200% 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -176,6 +219,7 @@ html.dark .orb {
   .orb-1,
   .orb-2,
   .orb-3,
+  .skeleton-shimmer,
   .view-animate,
   .modal-backdrop-fluid,
   .modal-panel-animate,

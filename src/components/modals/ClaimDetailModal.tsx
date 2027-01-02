@@ -305,10 +305,10 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         aria-modal="true"
         aria-label={`Detalhes da tratativa ${claim.protocol}`}
         tabIndex={-1}
-        className="liquid-glass-modal drawer-panel-animate w-full max-w-2xl lg:max-w-[660px] lg:h-full lg:max-h-screen lg:rounded-none lg:rounded-l-[26px] lg:border-r-0 lg:border-y-0 my-auto lg:my-0 flex flex-col lg:overflow-hidden outline-none"
+        className="liquid-glass-modal drawer-panel-animate w-full max-w-2xl lg:max-w-[660px] lg:h-full lg:max-h-[100dvh] lg:rounded-none lg:rounded-l-[26px] lg:border-r-0 lg:border-y-0 my-auto lg:my-0 flex flex-col lg:overflow-hidden outline-none"
       >
         {/* Header */}
-        <div className="lg:sticky lg:top-0 lg:z-10 flex items-start justify-between gap-3 px-5 pt-2 pb-4 sm:px-7 sm:pt-6 border-b border-slate-300/40 dark:border-white/10 lg:bg-white/75 lg:dark:bg-slate-950/75 lg:backdrop-blur-xl lg:rounded-tl-[26px] shrink-0">
+        <div className="lg:sticky lg:top-0 lg:z-10 flex items-start justify-between gap-3 px-5 pt-4 pb-4 sm:px-7 sm:pt-6 border-b border-slate-300/40 dark:border-white/10 lg:bg-white/75 lg:dark:bg-slate-950/75 lg:backdrop-blur-xl lg:rounded-tl-[26px] shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-300">
@@ -369,7 +369,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {(onNavigatePrev || onNavigateNext || positionLabel) && (
-              <div className="hidden sm:flex items-center gap-0.5 mr-1 px-1 py-0.5 rounded-xl bg-slate-500/10 border border-slate-300/35 dark:border-white/10">
+              <div className="flex items-center gap-0.5 mr-0.5 px-0.5 py-0.5 rounded-xl bg-slate-500/10 border border-slate-300/35 dark:border-white/10">
                 <button
                   type="button"
                   onClick={onNavigatePrev}
@@ -409,7 +409,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="px-6 py-5 sm:px-7 space-y-5 flex-1 lg:overflow-y-auto">
+        <div className="px-5 py-4 sm:px-7 sm:py-5 space-y-5 flex-1 lg:overflow-y-auto">
 
         {!canEditStore && (
           <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-900 dark:text-sky-100 flex items-center gap-2">
@@ -1035,7 +1035,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="glass-sticky-footer lg:rounded-none lg:rounded-bl-[26px] flex flex-wrap items-center justify-between gap-2.5 px-6 pt-3.5 sm:px-7 shrink-0">
+        <div className="glass-sticky-footer lg:rounded-none lg:rounded-bl-[26px] flex flex-wrap items-center justify-between gap-2.5 px-5 pt-3.5 sm:px-7 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {canEditStore && (
               <button

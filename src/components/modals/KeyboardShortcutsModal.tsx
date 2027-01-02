@@ -12,6 +12,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['N'], label: 'Nova tratativa de indenização' },
   { keys: ['M'], label: 'Cadastrar nova marca' },
   { keys: ['V'], label: 'Alternar Grade / Tabela / Kanban no Painel' },
+  { keys: ['↑', '↓', 'J', 'K'], label: 'Anterior / próxima tratativa no painel de detalhes' },
   { keys: ['T'], label: 'Alternar tema Claro / Escuro' },
   { keys: ['1', '2', '3', '4'], label: 'Trocar aba (Painel, Aprovadas, Marcas, Relatório)' },
   { keys: ['?'], label: 'Abrir / fechar esta lista de atalhos' },

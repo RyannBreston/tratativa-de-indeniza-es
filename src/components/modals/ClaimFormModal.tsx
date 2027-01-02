@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, FileText, ImagePlus, Loader2, Plus, X, Zap } from 'lucide-react';
+import { Camera, CheckCircle2, ChevronDown, ChevronUp, FileText, ImagePlus, Loader2, Plus, X, Zap } from 'lucide-react';
 import {
   CLAIM_STATUSES,
   DEFECT_REASONS,
@@ -123,14 +123,20 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
   const [confirmDeletePhotoId, setConfirmDeletePhotoId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isCompressingPhotos, setIsCompressingPhotos] = useState(false);
+  const [quickAddedCount, setQuickAddedCount] = useState(0);
+  const [showOptionalDetails, setShowOptionalDetails] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
   const initSessionRef = useRef<string | null>(null);
   const keepOpenAfterSubmitRef = useRef(false);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const productInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       initSessionRef.current = null;
       setConfirmDeletePhotoId(null);
+      setQuickAddedCount(0);
       return;
     }
     const sessionKey = editingClaim
@@ -141,11 +147,20 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     if (initSessionRef.current === sessionKey) return;
     initSessionRef.current = sessionKey;
 
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+    const hasOptional = Boolean(
+      editingClaim ||
+        duplicateDraft?.nfdNumber ||
+        duplicateDraft?.paymentRef ||
+        duplicateDraft?.trackingCode
+    );
+    setShowOptionalDetails(isDesktop || hasOptional);
+
     setDiscardReason('');
     setDefectQuery('');
     if (editingClaim) {
       setOriginType(editingClaim.originType || 'Estoque / Loja');
-      setStoreName(editingClaim.storeName || stores[0] || 'Loja Principal');
+      setStoreName(editingClaim.storeName || selectableStores[0] || stores[0] || 'Loja Principal');
       setRequester(editingClaim.requester || '');
       setCustomerName(editingClaim.customerName || '');
       setCustomerPhone(editingClaim.customerPhone || '');
@@ -236,7 +251,7 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
       setNotes('');
       setPhotos([]);
     }
-  }, [isOpen, editingClaim, duplicateDraft, brands, selectableStores]);
+  }, [isOpen, editingClaim, duplicateDraft, brands, selectableStores, stores]);
 
   useEffect(() => {
     if (isOpen && newlyCreatedBrandId && brands.some((b) => b.id === newlyCreatedBrandId)) {
@@ -451,7 +466,15 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
     setDiscardReason('');
     setPhotos([]);
     setConfirmDeletePhotoId(null);
-    window.setTimeout(() => productInputRef.current?.focus(), 60);
+    setQuickAddedCount((n) => n + 1);
+    overlayRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    const isDesktopPointer =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: fine)').matches;
+    if (isDesktopPointer) {
+      window.setTimeout(() => productInputRef.current?.focus(), 80);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -537,10 +560,11 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
 
   return (
     <div
+      ref={overlayRef}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-md overflow-y-auto"
+      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/50 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
@@ -590,6 +614,15 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
         </datalist>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {quickAddedCount > 0 && !editingClaim && (
+            <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-900 dark:text-emerald-100 flex items-center gap-2.5 view-animate">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="leading-snug">
+                <strong>{quickAddedCount}</strong> tratativa(s) salva(s) nesta sequência — mantendo{' '}
+                <strong>{storeName}</strong> · <strong>{selectedBrand?.name || 'mesma marca'}</strong>.
+              </span>
+            </div>
+          )}
           {/* Origem, Loja e Solicitante */}
           <div className="p-3.5 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -965,6 +998,35 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             </div>
           )}
 
+          <button
+            type="button"
+            onClick={() => setShowOptionalDetails((v) => !v)}
+            aria-expanded={showOptionalDetails}
+            className="w-full px-4 py-3 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/40 dark:border-white/10 hover:border-sky-400/45 transition flex items-center justify-between gap-2 text-left"
+          >
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block">
+                Mais detalhes opcionais
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block">
+                Destino físico, rastreio, pagamento e NFD
+                {nfdNumber || trackingCode || paymentMethod !== 'Aguardando definição'
+                  ? ' · preenchido'
+                  : ''}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
+              <span>{showOptionalDetails ? 'Ocultar' : 'Mostrar'}</span>
+              {showOptionalDetails ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </span>
+          </button>
+
+          {showOptionalDetails && (
+            <div className="space-y-4 view-animate">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold mb-1.5">
@@ -1106,6 +1168,8 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
               </div>
             )}
           </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold mb-1.5">
@@ -1268,37 +1332,41 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
             )}
           </div>
 
-          <div className="glass-sticky-footer -mx-6 sm:-mx-7 -mb-6 sm:-mb-7 px-6 sm:px-7 py-3.5 mt-2 flex flex-wrap items-center justify-end gap-2">
+          <div className="glass-sticky-footer -mx-6 sm:-mx-7 -mb-6 sm:-mb-7 px-5 sm:px-7 pt-3.5 mt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="apple-btn-secondary px-4 py-2 text-xs sm:text-sm font-medium"
+              className="apple-btn-secondary w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 text-xs sm:text-sm font-medium"
             >
-              Cancelar
+              {quickAddedCount > 0 && !editingClaim ? 'Concluir' : 'Cancelar'}
             </button>
-            {!editingClaim && (
+            <div className={`grid gap-2 sm:flex sm:items-center ${!editingClaim ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {!editingClaim && (
+                <button
+                  type="submit"
+                  disabled={isCompressingPhotos}
+                  title="Salvar e já abrir a próxima mantendo mesma loja e marca"
+                  onClick={() => {
+                    keepOpenAfterSubmitRef.current = true;
+                  }}
+                  className="apple-btn-secondary min-h-[44px] sm:min-h-0 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300 border-sky-400/45 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Salvar e +1</span>
+                  <span className="hidden sm:inline">Salvar e Nova</span>
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={isCompressingPhotos}
                 onClick={() => {
-                  keepOpenAfterSubmitRef.current = true;
+                  keepOpenAfterSubmitRef.current = false;
                 }}
-                className="apple-btn-secondary px-4 py-2 text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300 border-sky-400/45 inline-flex items-center gap-1.5 disabled:opacity-60"
+                className="apple-btn-primary min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold whitespace-nowrap disabled:opacity-60"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Salvar e Nova</span>
+                {isCompressingPhotos ? 'Aguarde...' : 'Salvar Tratativa'}
               </button>
-            )}
-            <button
-              type="submit"
-              disabled={isCompressingPhotos}
-              onClick={() => {
-                keepOpenAfterSubmitRef.current = false;
-              }}
-              className="apple-btn-primary px-5 py-2 text-xs sm:text-sm font-semibold disabled:opacity-60"
-            >
-              {isCompressingPhotos ? 'Aguarde fotos...' : 'Salvar Tratativa'}
-            </button>
+            </div>
           </div>
         </form>
       </div>

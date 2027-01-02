@@ -166,14 +166,19 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => (allSelected ? onClearSelection() : onSelectAll())}
+                  aria-pressed={allSelected}
                   aria-label={allSelected ? 'Desmarcar todas' : 'Selecionar todas'}
-                  className={`w-4 h-4 rounded flex items-center justify-center border transition ${
-                    allSelected
-                      ? 'bg-sky-500 border-sky-500 text-white'
-                      : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/25 text-transparent hover:border-sky-400'
-                  }`}
+                  className="p-1.5 -m-1.5 inline-flex items-center justify-center"
                 >
-                  <Check className="w-3 h-3 stroke-[3]" />
+                  <span
+                    className={`w-4 h-4 rounded flex items-center justify-center border transition ${
+                      allSelected
+                        ? 'bg-sky-500 border-sky-500 text-white'
+                        : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/25 text-transparent hover:border-sky-400'
+                    }`}
+                  >
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
                 </button>
               </th>
               <th className="py-2.5 px-2 whitespace-nowrap">
@@ -272,14 +277,19 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                   >
                     <button
                       type="button"
+                      aria-pressed={isSelected}
                       aria-label={`Selecionar ${c.protocol}`}
-                      className={`w-4 h-4 rounded flex items-center justify-center border transition ${
-                        isSelected
-                          ? 'bg-sky-500 border-sky-500 text-white'
-                          : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/25 text-transparent hover:border-sky-400'
-                      }`}
+                      className="p-1.5 -m-1.5 inline-flex items-center justify-center"
                     >
-                      <Check className="w-3 h-3 stroke-[3]" />
+                      <span
+                        className={`w-4 h-4 rounded flex items-center justify-center border transition ${
+                          isSelected
+                            ? 'bg-sky-500 border-sky-500 text-white'
+                            : 'bg-white/70 dark:bg-slate-900/60 border-slate-300 dark:border-white/25 text-transparent hover:border-sky-400'
+                        }`}
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
                     </button>
                   </td>
 
@@ -309,12 +319,12 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                     <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate flex items-center gap-1.5">
                       <span className="truncate">{c.product}</span>
                       {lotCount >= 3 && (
-                        <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-700 dark:text-orange-300 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-800 dark:text-orange-300 shrink-0 leading-none">
                           Lote ({lotCount})
                         </span>
                       )}
                       {c.deleteRequested && (
-                        <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 shrink-0 leading-none">
                           Excl.
                         </span>
                       )}
@@ -336,7 +346,7 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                           c.nfdNumber || c.nfdFile
                             ? 'font-semibold text-indigo-700 dark:text-indigo-300'
                             : c.status === 'Aprovada' || c.status === 'Paga / Creditada'
-                              ? 'font-semibold text-amber-700 dark:text-amber-300'
+                              ? 'font-semibold text-amber-800 dark:text-amber-300'
                               : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
@@ -387,7 +397,7 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                         onClick={() => onOpenDetail(c.id)}
                         title="Ver detalhes"
                         aria-label={`Ver detalhes de ${c.protocol}`}
-                        className="p-1.5 rounded-lg hover:bg-sky-500/15 text-sky-700 dark:text-sky-300 transition"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center hover:bg-sky-500/15 text-sky-700 dark:text-sky-300 transition"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
@@ -398,8 +408,8 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                         aria-label={`Enviar WhatsApp de ${c.protocol}`}
                         className={
                           slaInfo.isOverdue
-                            ? 'h-7 px-2 rounded-lg inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 transition'
-                            : 'p-1.5 rounded-lg hover:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition'
+                            ? 'h-8 px-2.5 rounded-lg inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm shadow-emerald-600/20 transition'
+                            : 'w-8 h-8 rounded-lg inline-flex items-center justify-center hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 transition'
                         }
                       >
                         <MessageCircle className="w-3.5 h-3.5 shrink-0" />
@@ -410,7 +420,7 @@ const ClaimTableViewInner: React.FC<ClaimTableViewProps> = ({
                         onClick={() => onPrintBoxLabel(c.id)}
                         title="Imprimir etiqueta da caixa"
                         aria-label={`Imprimir etiqueta de ${c.protocol}`}
-                        className="p-1.5 rounded-lg hover:bg-slate-500/15 text-slate-600 dark:text-slate-300 transition"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center hover:bg-slate-500/15 text-slate-600 dark:text-slate-300 transition"
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>

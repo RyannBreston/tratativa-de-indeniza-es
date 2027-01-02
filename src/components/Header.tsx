@@ -132,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
       : pendingDeleteRequestsCount;
 
   return (
-    <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 pb-1.5 no-print">
+    <header className="sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-3 pb-1.5 no-print">
       <div className="max-w-[1440px] mx-auto liquid-glass px-3.5 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3 md:gap-6">
         {/* Zone 1: Brand Mark */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
@@ -154,6 +154,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSwitchTab(item.id)}
                 className={`px-2.5 lg:px-3.5 py-1.5 rounded-[9px] text-xs lg:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
                   isActive
@@ -209,7 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div
                   role="dialog"
                   aria-label="Solicitações de exclusão pendentes"
-                  className="liquid-glass-popover absolute right-0 top-[calc(100%+10px)] z-50 w-[min(92vw,340px)] p-3.5 space-y-2.5 modal-panel-animate"
+                  className="liquid-glass-popover fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-[calc(max(0.625rem,env(safe-area-inset-top))+4.25rem)] sm:top-[calc(100%+10px)] z-50 sm:w-[340px] p-3.5 space-y-2.5 modal-panel-animate"
                 >
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-300/35 dark:border-white/10">
                     <div className="flex items-center gap-2 min-w-0">
