@@ -124,6 +124,9 @@ interface UserAccountModalProps {
   teamInfo: TeamInfo | null;
   teamMembers: TeamMember[];
   isAdmin?: boolean;
+  pendingDeleteRequestsCount?: number;
+  onOpenStoresModal?: () => void;
+  onOpenPendingDeleteRequests?: () => void;
   onNotify?: (msg: string, type: ToastType) => void;
   onClose: () => void;
   onSaveProfile: (patch: {
@@ -154,6 +157,9 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   teamInfo,
   teamMembers,
   isAdmin = true,
+  pendingDeleteRequestsCount = 0,
+  onOpenStoresModal,
+  onOpenPendingDeleteRequests,
   onNotify,
   onClose,
   onSaveProfile,
@@ -198,12 +204,14 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedInviteMsg, setCopiedInviteMsg] = useState(false);
   const [leaveAuthCode, setLeaveAuthCode] = useState<string>('');
   const [leaveCodeLoading, setLeaveCodeLoading] = useState(false);
   const [copiedLeaveCode, setCopiedLeaveCode] = useState(false);
   const [showLeaveForm, setShowLeaveForm] = useState(false);
   const [leaveCodeInput, setLeaveCodeInput] = useState('');
   const [expandedStoresMemberUid, setExpandedStoresMemberUid] = useState<string | null>(null);
+  const [confirmRemoveMemberUid, setConfirmRemoveMemberUid] = useState<string | null>(null);
   const [isRenamingStore, setIsRenamingStore] = useState(false);
   const [renameStoreDraft, setRenameStoreDraft] = useState('');
   const [renameStoreError, setRenameStoreError] = useState<string | null>(null);
@@ -216,6 +224,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
     setRoleTitle(userProfile.roleTitle);
     setProfileSavedNotice(false);
     setConfirmingSignOut(false);
+    setConfirmRemoveMemberUid(null);
+    setCopiedInviteMsg(false);
     setNewTeamName(userProfile.storeName ? `Equipe ${userProfile.storeName}` : 'Equipe da Loja');
     setTeamError(null);
     setShowPasswordPanel(false);
@@ -1189,24 +1199,59 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                             </>
                           )}
                         </button>
-                        {isTeamOwner && (
-                          <button
-                            type="button"
-                            disabled={teamBusy}
-                            onClick={async () => {
-                              setTeamBusy(true);
-                              try {
-                                await onRegenerateInviteCode();
-                              } finally {
-                                setTeamBusy(false);
-                              }
-                            }}
-                            title="Gerar um novo código (invalida o código anterior)"
-                            className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
-                          >
-                            <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
-                            <span>Novo Código</span>
-                          </button>
+                        {canManageTeamPasswords && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const msg = `Olá! Para entrar na equipe "${teamInfo.name}" no Tratativa de Indenizações:\n1. Acesse: ${window.location.origin}\n2. Crie ou entre com sua conta e confirme o e-mail\n3. Em Conta → Equipe, digite o código: ${teamInfo.inviteCode}`;
+                                const ok = await copyTextToClipboard(msg);
+                                if (ok) {
+                                  setCopiedInviteMsg(true);
+                                  onNotify?.('Mensagem de convite copiada para enviar no WhatsApp!', 'success');
+                                  window.setTimeout(() => setCopiedInviteMsg(false), 2000);
+                                }
+                              }}
+                              title="Copiar mensagem pronta com link e código para enviar no WhatsApp"
+                              className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              {copiedInviteMsg ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  <span>Convite copiado</span>
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                  <span>Copiar convite</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={teamBusy}
+                              onClick={async () => {
+                                setTeamBusy(true);
+                                setTeamError(null);
+                                try {
+                                  await onRegenerateInviteCode();
+                                } catch (err) {
+                                  setTeamError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Não foi possível gerar um novo código.'
+                                  );
+                                } finally {
+                                  setTeamBusy(false);
+                                }
+                              }}
+                              title="Gerar um novo código (invalida o código anterior)"
+                              className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${teamBusy ? 'animate-spin' : ''}`} />
+                              <span>Novo Código</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1258,6 +1303,57 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Admin Quick Options (Owner & Delegated ADM) */}
+                {canManageTeamPasswords && (onOpenStoresModal || onOpenPendingDeleteRequests) && (
+                  <div className="p-3.5 rounded-2xl bg-sky-500/8 border border-sky-400/25 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-sky-800 dark:text-sky-200 inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Opções de Administração</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                        {teamInfo.stores.length} loja(s) · {teamMembers.length} membro(s)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onOpenStoresModal && (
+                        <button
+                          type="button"
+                          onClick={onOpenStoresModal}
+                          className="apple-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <Store className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                          <span>Gerenciar Lojas</span>
+                        </button>
+                      )}
+                      {onOpenPendingDeleteRequests && (
+                        <button
+                          type="button"
+                          onClick={onOpenPendingDeleteRequests}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                            pendingDeleteRequestsCount > 0
+                              ? 'bg-rose-500/12 border-rose-400/40 text-rose-700 dark:text-rose-200 hover:bg-rose-500/18'
+                              : 'apple-btn-secondary border-transparent'
+                          }`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>
+                            Solicitações de Exclusão
+                            {pendingDeleteRequestsCount > 0
+                              ? ` (${pendingDeleteRequestsCount})`
+                              : ''}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    {!isTeamOwner && (
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                        Como administrador, você pode gerenciar lojas, gerar novo código de convite, definir lojas por colaborador, remover colaboradores comuns, aprovar exclusões e excluir registros diretamente.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Members List */}
                 <div className="space-y-2">
@@ -1420,23 +1516,53 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                                 >
                                   <KeyRound className="w-3.5 h-3.5" />
                                 </button>
-                                {isTeamOwner && (
-                                  <button
-                                    type="button"
-                                    disabled={teamBusy}
-                                    onClick={async () => {
-                                      setTeamBusy(true);
-                                      try {
-                                        await onRemoveTeamMember(m.uid);
-                                      } finally {
-                                        setTeamBusy(false);
-                                      }
-                                    }}
-                                    title="Remover acesso deste colaborador"
-                                    className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                {(isTeamOwner || (canManageTeamPasswords && m.role === 'member')) && (
+                                  confirmRemoveMemberUid === m.uid ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={teamBusy}
+                                        onClick={async () => {
+                                          setTeamBusy(true);
+                                          setTeamError(null);
+                                          try {
+                                            await onRemoveTeamMember(m.uid);
+                                            setConfirmRemoveMemberUid(null);
+                                          } catch (err) {
+                                            setTeamError(
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Não foi possível remover este colaborador.'
+                                            );
+                                          } finally {
+                                            setTeamBusy(false);
+                                          }
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold transition disabled:opacity-50"
+                                      >
+                                        Remover
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={teamBusy}
+                                        onClick={() => setConfirmRemoveMemberUid(null)}
+                                        className="px-2 py-1 rounded-lg bg-slate-500/12 hover:bg-slate-500/20 text-slate-700 dark:text-slate-200 text-[10px] font-semibold transition"
+                                      >
+                                        Não
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={teamBusy}
+                                      onClick={() => setConfirmRemoveMemberUid(m.uid)}
+                                      title="Remover acesso deste colaborador"
+                                      aria-label={`Remover acesso de ${m.displayName}`}
+                                      className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )
                                 )}
                               </div>
                             )}
@@ -1445,7 +1571,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({
                           {canConfigureStores && isStoresExpanded && onUpdateMemberStores && (
                             <div className="pt-2 border-t border-slate-300/30 dark:border-white/10 space-y-1.5">
                               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                                O membro vê e edita apenas as lojas marcadas abaixo. Somente o proprietário/DEV tem acesso a todas as lojas.
+                                O membro vê e edita apenas as lojas marcadas abaixo. Administradores e o proprietário/DEV têm acesso a todas as lojas.
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button

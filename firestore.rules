@@ -420,7 +420,7 @@ service cloud.firestore {
         (
           (incoming().ownerId == request.auth.uid && isTeamOwner(incoming().teamId)) ||
           (
-            isAdmin() &&
+            (isAdmin() || isTeamAdmin(incoming().teamId)) &&
             exists(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
             incoming().ownerId == get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId
           )
@@ -443,7 +443,7 @@ service cloud.firestore {
         );
 
       allow delete: if isVerified() && isValidInviteCode(inviteCode) &&
-        (existing().ownerId == request.auth.uid || isAdmin());
+        (existing().ownerId == request.auth.uid || isTeamAdmin(existing().teamId) || isAdmin());
     }
 
     // Per-User Isolated Workspace
@@ -675,6 +675,10 @@ service cloud.firestore {
           (
             existing().ownerId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'stores', 'updatedAt'])
+          ) ||
+          (
+            isTeamAdmin(teamId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'stores', 'updatedAt'])
           )
         );
 
@@ -820,6 +824,11 @@ service cloud.firestore {
           isVerified() && (
             isTeamOwner(teamId) ||
             isAdmin() ||
+            (
+              isTeamAdmin(teamId) &&
+              memberUid != request.auth.uid &&
+              existing().role == 'member'
+            ) ||
             (
               isOwner(memberUid) &&
               exists(/databases/$(database)/documents/teams/$(teamId)/private/security) &&

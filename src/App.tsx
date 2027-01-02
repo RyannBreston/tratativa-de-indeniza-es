@@ -2371,8 +2371,8 @@ export default function App() {
   };
 
   const handleAddStore = (name: string) => {
-    if (!isWorkspaceOwner) {
-      showToast('Somente o administrador proprietário pode adicionar lojas da equipe.', 'warning');
+    if (!canDeleteClaimsDirectly) {
+      showToast('Somente administradores da equipe podem adicionar lojas.', 'warning');
       return;
     }
     if (stores.some((s) => s.toLowerCase() === name.toLowerCase())) {
@@ -2386,8 +2386,8 @@ export default function App() {
   };
 
   const handleRenameStore = (oldName: string, newName: string) => {
-    if (!isWorkspaceOwner) {
-      showToast('Somente o administrador proprietário pode renomear lojas.', 'warning');
+    if (!canDeleteClaimsDirectly) {
+      showToast('Somente administradores da equipe podem renomear lojas.', 'warning');
       return;
     }
     const cleanNew = newName.trim().slice(0, 80);
@@ -2469,8 +2469,8 @@ export default function App() {
   };
 
   const handleRemoveStore = (name: string) => {
-    if (!isWorkspaceOwner) {
-      showToast('Somente o administrador proprietário pode remover lojas da equipe.', 'warning');
+    if (!canDeleteClaimsDirectly) {
+      showToast('Somente administradores da equipe podem remover lojas.', 'warning');
       return;
     }
     const filtered = stores.filter((s) => s !== name);
@@ -2829,7 +2829,11 @@ export default function App() {
 
   const handleRegenerateInviteCode = async () => {
     if (!firebaseUser || !teamInfo) return;
-    const newCode = await regenerateTeamInviteCode(teamInfo, firebaseUser.uid);
+    if (!canDeleteClaimsDirectly) {
+      showToast('Somente administradores da equipe podem gerar novo código de convite.', 'warning');
+      return;
+    }
+    const newCode = await regenerateTeamInviteCode(teamInfo, teamInfo.ownerId || firebaseUser.uid);
     setTeamInfo((prev) => (prev ? { ...prev, inviteCode: newCode } : prev));
     showToast(`Novo código gerado: ${newCode}`, 'success');
   };
@@ -2917,6 +2921,17 @@ export default function App() {
 
   const handleRemoveTeamMember = async (memberUid: string) => {
     if (!firebaseUser || !teamInfo) return;
+    const targetMember = teamMembers.find((m) => m.uid === memberUid);
+    if (memberUid !== firebaseUser.uid) {
+      if (!canDeleteClaimsDirectly) {
+        showToast('Somente administradores da equipe podem remover colaboradores.', 'warning');
+        return;
+      }
+      if (!isWorkspaceOwner && targetMember && targetMember.role !== 'member') {
+        showToast('Somente o proprietário pode remover outros administradores.', 'warning');
+        return;
+      }
+    }
     await removeTeamMember(teamInfo.id, memberUid, firebaseUser.uid);
     if (memberUid === firebaseUser.uid) {
       const updatedProfile: UserProfileData = { ...userProfile, activeTeamId: '' };
@@ -3369,7 +3384,7 @@ export default function App() {
       <StoresModal
         isOpen={isStoresModalOpen}
         stores={stores}
-        canManageStores={isWorkspaceOwner}
+        canManageStores={canDeleteClaimsDirectly}
         onClose={() => setIsStoresModalOpen(false)}
         onAddStore={handleAddStore}
         onRenameStore={handleRenameStore}
@@ -3455,6 +3470,21 @@ export default function App() {
         teamInfo={teamInfo}
         teamMembers={teamMembers}
         isAdmin={canDeleteClaimsDirectly}
+        pendingDeleteRequestsCount={
+          canDeleteClaimsDirectly ? pendingDeleteRequestsCount : 0
+        }
+        onOpenStoresModal={
+          canDeleteClaimsDirectly ? () => setIsStoresModalOpen(true) : undefined
+        }
+        onOpenPendingDeleteRequests={
+          canDeleteClaimsDirectly
+            ? () => {
+                setIsAccountModalOpen(false);
+                setActiveTab('dashboard');
+                setFocusDeleteRequestsNonce((n) => n + 1);
+              }
+            : undefined
+        }
         onNotify={showToast}
         onClose={() => setIsAccountModalOpen(false)}
         onSaveProfile={handleSaveUserProfile}
@@ -3464,7 +3494,7 @@ export default function App() {
         onRegenerateInviteCode={handleRegenerateInviteCode}
         onUpdateMemberRole={handleUpdateTeamMemberRole}
         onUpdateMemberStores={handleUpdateTeamMemberStores}
-        canRenameStore={isWorkspaceOwner}
+        canRenameStore={canDeleteClaimsDirectly}
         onRenameStore={handleRenameStore}
         onRemoveTeamMember={handleRemoveTeamMember}
         onLeaveTeamWithCode={handleLeaveTeamWithCode}
