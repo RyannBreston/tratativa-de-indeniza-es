@@ -1126,14 +1126,18 @@ export default function App() {
   const syncErrorToast = (actionLabel: string, error: unknown) => {
     const raw = error instanceof Error ? error.message : String(error);
     if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
+      const diagMatch = raw.match(/\[DIAG:([^\]]+)\]/);
+      const diagDetail = diagMatch?.[1]?.replace(/\\"/g, '"').trim();
       const isAttachmentIssue = raw.includes('/attachments/');
       const isUnverified = auth?.currentUser && !auth.currentUser.emailVerified;
       showToast(
         isUnverified
           ? `${actionLabel}: confirme seu e-mail antes de salvar alterações na nuvem.`
-          : isAttachmentIssue
-            ? `${actionLabel}: os dados foram salvos, mas não houve permissão para sincronizar os anexos na nuvem. Verifique seu login e tente novamente.`
-            : `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique se sua conta tem acesso a esta loja ou saia e entre novamente.`,
+          : diagDetail
+            ? `${actionLabel}: ${diagDetail}.`
+            : isAttachmentIssue
+              ? `${actionLabel}: os dados foram salvos, mas não houve permissão para sincronizar os anexos na nuvem. Verifique seu login e tente novamente.`
+              : `${actionLabel}: sem permissão para salvar este registro na nuvem. Verifique se sua conta tem acesso a esta loja ou saia e entre novamente.`,
         'warning'
       );
     } else {

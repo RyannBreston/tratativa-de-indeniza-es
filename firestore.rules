@@ -105,6 +105,7 @@ service cloud.firestore {
           isTeamMember(teamId) &&
           (
             !('allowedStores' in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores == null ||
             (
               get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores is list &&
               (

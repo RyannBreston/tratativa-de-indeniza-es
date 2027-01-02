@@ -1066,6 +1066,97 @@ export async function syncClaimAttachmentsToCloud(
   return { syncedCount, skippedOversizedFiles };
 }
 
+async function diagnoseClaimSavePermissionDenied(
+  target: WorkspaceTarget,
+  safeBrandId: string,
+  payload: Record<string, unknown>,
+  isExisting: boolean
+): Promise<string> {
+  const reasons: string[] = [];
+  const currentUser = auth?.currentUser;
+  if (!currentUser) {
+    return 'Usuário não autenticado.';
+  }
+
+  try {
+    const token = await currentUser.getIdTokenResult();
+    if (token.claims.email_verified !== true) {
+      reasons.push(`token sem email_verified (auth=${String(currentUser.emailVerified)})`);
+    }
+  } catch {
+    reasons.push('não foi possível ler o token de login');
+  }
+
+  const [rootCol, rootId] = workspaceRootSegments(target);
+  const storeName = String(payload.storeName ?? '');
+
+  if (target.kind === 'team') {
+    const safeTeamId = sanitizeId(target.teamId, 'team');
+    const safeUid = sanitizeId(currentUser.uid, 'user');
+    try {
+      const memberSnap = await getDoc(doc(db, 'teams', safeTeamId, 'members', safeUid));
+      if (!memberSnap.exists()) {
+        reasons.push('sua conta não está registrada como membro desta equipe');
+      } else {
+        const md = memberSnap.data();
+        const role = String(md.role || 'member');
+        const allowed = md.allowedStores;
+        if (role === 'member') {
+          if (allowed !== undefined && allowed !== null && !Array.isArray(allowed)) {
+            reasons.push('allowedStores inválido no cadastro do membro');
+          } else if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(storeName)) {
+            reasons.push(`loja "${storeName}" fora das permitidas (${allowed.map((s) => `"${String(s)}"`).join(', ')})`);
+          }
+        }
+      }
+    } catch {
+      reasons.push('falha ao consultar seu vínculo de membro na equipe');
+    }
+
+    try {
+      const brandSnap = await getDoc(doc(db, 'teams', safeTeamId, 'brands', safeBrandId));
+      if (!brandSnap.exists()) {
+        reasons.push(`marca "${safeBrandId}" não encontrada na equipe`);
+      }
+    } catch {
+      reasons.push('falha ao verificar a marca na equipe');
+    }
+
+    if (String(payload.ownerId || '') !== currentUser.uid && !isExisting) {
+      reasons.push('ownerId divergente da sessão atual');
+    }
+    if (String(payload.teamId || '') !== safeTeamId && !isExisting) {
+      reasons.push('teamId divergente da equipe');
+    }
+  } else {
+    try {
+      const brandSnap = await getDoc(doc(db, rootCol, rootId, 'brands', safeBrandId));
+      if (!brandSnap.exists()) {
+        reasons.push(`marca "${safeBrandId}" não encontrada na conta pessoal`);
+      }
+    } catch {
+      reasons.push('falha ao verificar a marca na conta pessoal');
+    }
+  }
+
+  const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
+  if (!idRegex.test(safeBrandId)) reasons.push(`brandId inválido ("${safeBrandId}")`);
+  if (!storeName || storeName.length > 80) reasons.push(`storeName inválido ("${storeName}")`);
+  const pairs = Number(payload.pairsCount);
+  if (!Number.isFinite(pairs) || pairs < 1 || pairs > 10000) reasons.push(`pairsCount=${String(payload.pairsCount)}`);
+  const val = Number(payload.value);
+  if (!Number.isFinite(val) || val < 0 || val > 10000000) reasons.push(`value=${String(payload.value)}`);
+  const unit = Number(payload.unitValue);
+  if (!Number.isFinite(unit) || unit < 0 || unit > 1000000) reasons.push(`unitValue=${String(payload.unitValue)}`);
+  const status = String(payload.status ?? '');
+  if (!CLAIM_STATUSES.includes(status as Claim['status'])) reasons.push(`status="${status}"`);
+
+  if (reasons.length === 0) {
+    return `${isExisting ? 'update' : 'create'} em ${rootCol}/${rootId}/claims recusado (loja="${storeName}", marca="${safeBrandId}")`;
+  }
+  return reasons.join('; ');
+}
+
 export async function saveClaimToCloud(
   target: WorkspaceTarget,
   claim: Claim,
@@ -1074,6 +1165,7 @@ export async function saveClaimToCloud(
 ): Promise<AttachmentSyncResult> {
   const [rootCol, rootId] = workspaceRootSegments(target);
   const { safeId, payload } = toClaimPayload(target, claim, !isExisting, updatedByName);
+  const safeBrandId = sanitizeId(claim.brandId, 'brand');
   const path = `${rootCol}/${rootId}/claims/${safeId}`;
   try {
     await withAuthTokenRefreshRetry(async () => {
@@ -1089,6 +1181,19 @@ export async function saveClaimToCloud(
       }
     });
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const diag = await diagnoseClaimSavePermissionDenied(target, safeBrandId, payload, isExisting).catch(
+        () => ''
+      );
+      if (diag) {
+        const baseMsg = error instanceof Error ? error.message : String(error);
+        handleFirestoreError(
+          new Error(`${baseMsg} [DIAG:${diag}]`),
+          isExisting ? OperationType.UPDATE : OperationType.CREATE,
+          path
+        );
+      }
+    }
     handleFirestoreError(error, isExisting ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 
