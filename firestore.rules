@@ -17,7 +17,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function isValidInviteCode(code) {
@@ -39,7 +39,7 @@ service cloud.firestore {
     function isAdmin() {
       return isVerified() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email is string && request.auth.token.email.lower() == 'supermodadiasdavila@gmail.com')
+        ('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == 'supermodadiasdavila@gmail.com')
       );
     }
 
@@ -51,16 +51,13 @@ service cloud.firestore {
     function isTeamOwner(teamId) {
       return isVerified() &&
         exists(/databases/$(database)/documents/teams/$(teamId)) &&
-        get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+        get(/databases/$(database)/documents/teams/$(teamId)).data.get('ownerId', '') == request.auth.uid;
     }
 
     function isTeamAdmin(teamId) {
       return isVerified() &&
         exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)) &&
-        (
-          get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'admin' ||
-          get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'owner'
-        );
+        get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('role', '') in ['admin', 'owner'];
     }
 
     // Validation Blueprints
@@ -104,19 +101,18 @@ service cloud.firestore {
         (
           isTeamMember(teamId) &&
           (
-            !('allowedStores' in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data) ||
-            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores == null ||
+            get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', null) == null ||
             (
-              get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores is list &&
+              get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', null) is list &&
               (
-                get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores.size() == 0 ||
-                storeName in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores ||
+                get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []).size() == 0 ||
+                storeName in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []) ||
                 (
                   exists(/databases/$(database)/documents/teams/$(teamId)) &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.stores is list &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.stores.size() > 0 &&
-                  get(/databases/$(database)/documents/teams/$(teamId)).data.stores[0] in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.allowedStores &&
-                  !(storeName in get(/databases/$(database)/documents/teams/$(teamId)).data.stores)
+                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []) is list &&
+                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []).size() > 0 &&
+                  get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', [])[0] in get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.get('allowedStores', []) &&
+                  !(storeName in get(/databases/$(database)/documents/teams/$(teamId)).data.get('stores', []))
                 )
               )
             )

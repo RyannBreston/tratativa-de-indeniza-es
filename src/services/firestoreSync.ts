@@ -1066,8 +1066,68 @@ export async function syncClaimAttachmentsToCloud(
   return { syncedCount, skippedOversizedFiles };
 }
 
+const CLAIM_REQUIRED_KEYS = [
+  'id',
+  'ownerId',
+  'protocol',
+  'originType',
+  'storeName',
+  'brandId',
+  'product',
+  'pairsCount',
+  'unitValue',
+  'value',
+  'date',
+  'status',
+  'reason',
+  'createdAt',
+  'updatedAt',
+];
+
+const CLAIM_ALLOWED_KEYS = new Set([
+  'id',
+  'ownerId',
+  'teamId',
+  'updatedByName',
+  'protocol',
+  'originType',
+  'storeName',
+  'requester',
+  'customerName',
+  'customerPhone',
+  'saleDate',
+  'brandId',
+  'setaCode',
+  'product',
+  'shoeSize',
+  'pairsCount',
+  'unitValue',
+  'value',
+  'originNfe',
+  'date',
+  'status',
+  'physicalStatus',
+  'trackingCode',
+  'reason',
+  'paymentMethod',
+  'paymentRef',
+  'nfdNumber',
+  'notes',
+  'photoCount',
+  'hasNfdFile',
+  'timeline',
+  'deleteRequested',
+  'deleteRequestReason',
+  'deleteRequestedByUid',
+  'deleteRequestedByName',
+  'deleteRequestedAt',
+  'createdAt',
+  'updatedAt',
+]);
+
 async function diagnoseClaimSavePermissionDenied(
   target: WorkspaceTarget,
+  safeClaimId: string,
   safeBrandId: string,
   payload: Record<string, unknown>,
   isExisting: boolean
@@ -1089,17 +1149,37 @@ async function diagnoseClaimSavePermissionDenied(
 
   const [rootCol, rootId] = workspaceRootSegments(target);
   const storeName = String(payload.storeName ?? '');
+  let roleInfo = '';
+  let teamInfo = '';
 
   if (target.kind === 'team') {
     const safeTeamId = sanitizeId(target.teamId, 'team');
     const safeUid = sanitizeId(currentUser.uid, 'user');
+    try {
+      const teamSnap = await getDoc(doc(db, 'teams', safeTeamId));
+      if (!teamSnap.exists()) {
+        teamInfo = 'team=AUSENTE';
+        reasons.push('documento da equipe não encontrado');
+      } else {
+        const td = teamSnap.data();
+        const hasOwner = typeof td.ownerId === 'string' && td.ownerId.length > 0;
+        const storesIsList = Array.isArray(td.stores);
+        teamInfo = `owner=${hasOwner ? 'ok' : 'ausente'},stores=${storesIsList ? td.stores.length : typeof td.stores}`;
+        if (!hasOwner) reasons.push('equipe sem ownerId');
+      }
+    } catch {
+      teamInfo = 'team=ERRO';
+    }
+
     try {
       const memberSnap = await getDoc(doc(db, 'teams', safeTeamId, 'members', safeUid));
       if (!memberSnap.exists()) {
         reasons.push('sua conta não está registrada como membro desta equipe');
       } else {
         const md = memberSnap.data();
-        const role = String(md.role || 'member');
+        const rawRole = md.role;
+        const role = typeof rawRole === 'string' ? rawRole : 'AUSENTE';
+        roleInfo = `role=${role}`;
         const allowed = md.allowedStores;
         if (role === 'member') {
           if (allowed !== undefined && allowed !== null && !Array.isArray(allowed)) {
@@ -1140,8 +1220,51 @@ async function diagnoseClaimSavePermissionDenied(
   }
 
   const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
+  if (!idRegex.test(rootId)) reasons.push(`rootId inválido ("${rootId}")`);
+  if (!idRegex.test(safeClaimId)) reasons.push(`claimId inválido ("${safeClaimId}")`);
   if (!idRegex.test(safeBrandId)) reasons.push(`brandId inválido ("${safeBrandId}")`);
-  if (!storeName || storeName.length > 80) reasons.push(`storeName inválido ("${storeName}")`);
+  if (!isExisting) {
+    const missingKeys = CLAIM_REQUIRED_KEYS.filter((k) => !(k in payload));
+    if (missingKeys.length > 0) reasons.push(`chaves faltando: ${missingKeys.join(',')}`);
+    const extraKeys = Object.keys(payload).filter((k) => !CLAIM_ALLOWED_KEYS.has(k));
+    if (extraKeys.length > 0) reasons.push(`chaves extras: ${extraKeys.join(',')}`);
+    if (payload.id !== safeClaimId) reasons.push(`id divergente ("${String(payload.id)}")`);
+  }
+
+  const strLimits: Array<[string, number, boolean]> = [
+    ['protocol', 40, true],
+    ['storeName', 80, true],
+    ['product', 160, true],
+    ['date', 20, true],
+    ['reason', 120, true],
+    ['updatedByName', 80, false],
+    ['requester', 80, false],
+    ['customerName', 100, false],
+    ['customerPhone', 40, false],
+    ['saleDate', 20, false],
+    ['setaCode', 40, false],
+    ['shoeSize', 40, false],
+    ['originNfe', 60, false],
+    ['physicalStatus', 100, false],
+    ['trackingCode', 80, false],
+    ['paymentMethod', 80, false],
+    ['paymentRef', 120, false],
+    ['nfdNumber', 40, false],
+    ['notes', 2000, false],
+  ];
+  for (const [key, max, required] of strLimits) {
+    if (!(key in payload)) continue;
+    const v = payload[key];
+    if (typeof v !== 'string') {
+      reasons.push(`${key} tipo=${typeof v}`);
+    } else if ((required && v.length < 1) || v.length > max) {
+      reasons.push(`${key} tam=${v.length}`);
+    }
+  }
+
+  if (payload.originType !== 'Estoque / Loja' && payload.originType !== 'Cliente / Garantia') {
+    reasons.push(`originType="${String(payload.originType)}"`);
+  }
   const pairs = Number(payload.pairsCount);
   if (!Number.isFinite(pairs) || pairs < 1 || pairs > 10000) reasons.push(`pairsCount=${String(payload.pairsCount)}`);
   const val = Number(payload.value);
@@ -1150,9 +1273,36 @@ async function diagnoseClaimSavePermissionDenied(
   if (!Number.isFinite(unit) || unit < 0 || unit > 1000000) reasons.push(`unitValue=${String(payload.unitValue)}`);
   const status = String(payload.status ?? '');
   if (!CLAIM_STATUSES.includes(status as Claim['status'])) reasons.push(`status="${status}"`);
+  if ('photoCount' in payload && (typeof payload.photoCount !== 'number' || payload.photoCount < 0 || payload.photoCount > 50)) {
+    reasons.push(`photoCount=${String(payload.photoCount)}`);
+  }
+  if ('hasNfdFile' in payload && typeof payload.hasNfdFile !== 'boolean') {
+    reasons.push(`hasNfdFile=${String(payload.hasNfdFile)}`);
+  }
+  if ('timeline' in payload) {
+    const tl = payload.timeline;
+    if (!Array.isArray(tl) || tl.length > 30) {
+      reasons.push(`timeline inválida`);
+    } else if (tl.length > 0) {
+      const first = tl[0] as Record<string, unknown>;
+      const fKeys = first && typeof first === 'object' ? Object.keys(first) : [];
+      if (
+        !first ||
+        typeof first !== 'object' ||
+        fKeys.length !== 2 ||
+        typeof first.at !== 'string' ||
+        first.at.length > 40 ||
+        typeof first.text !== 'string' ||
+        first.text.length > 240
+      ) {
+        reasons.push(`timeline[0] inválida`);
+      }
+    }
+  }
 
   if (reasons.length === 0) {
-    return `${isExisting ? 'update' : 'create'} em ${rootCol}/${rootId}/claims recusado (loja="${storeName}", marca="${safeBrandId}")`;
+    const meta = [roleInfo, teamInfo, `id=${safeClaimId}`].filter(Boolean).join(', ');
+    return `${isExisting ? 'update' : 'create'} em ${rootCol}/${rootId}/claims recusado (loja="${storeName}", marca="${safeBrandId}", ${meta})`;
   }
   return reasons.join('; ');
 }
@@ -1182,7 +1332,7 @@ export async function saveClaimToCloud(
     });
   } catch (error) {
     if (isPermissionDeniedError(error)) {
-      const diag = await diagnoseClaimSavePermissionDenied(target, safeBrandId, payload, isExisting).catch(
+      const diag = await diagnoseClaimSavePermissionDenied(target, safeId, safeBrandId, payload, isExisting).catch(
         () => ''
       );
       if (diag) {
